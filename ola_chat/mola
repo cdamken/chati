@@ -81,8 +81,9 @@ sanitize_session_name() {
 list_conversations() {
     echo "Available Sessions:"
     echo "-------------------"
-    local current_name
+    local current_name back_name
     current_name=$(cat "$PREVIOUS_FILE" 2>/dev/null)
+    back_name=$(cat "$BACK_FILE" 2>/dev/null)
     local i=1
     list_session_files | while IFS= read -r name; do
         [[ -f "$HISTORY_DIR/$name" ]] || continue
@@ -92,7 +93,9 @@ list_conversations() {
         [[ -f "$HISTORY_DIR/${name}_summary" ]] && status="[Compressed]"
 
         if [[ "$name" == "$current_name" ]]; then
-            printf "%2d. → %-35s (%s msgs) [ACTIVE] %s\n" "$i" "$name" "$msg_count" "$status"
+            printf "%2d. ▶ %-35s (%s msgs) [ACTIVE] %s\n" "$i" "$name" "$msg_count" "$status"
+        elif [[ -n "$back_name" && "$name" == "$back_name" ]]; then
+            printf "%2d. ◀ %-35s (%s msgs) [PREVIOUS] %s\n" "$i" "$name" "$msg_count" "$status"
         else
             printf "%2d.   %-35s (%s msgs) %s\n" "$i" "$name" "$msg_count" "$status"
         fi
@@ -403,8 +406,9 @@ save_active() {
 }
 
 delete_session() {
-    local input="$1"
-    [[ -z "$input" ]] && error_exit "Usage: mola delete <index|name>"
+    local input="$1" assume_yes=0
+    [[ "$2" == "-y" || "$2" == "--yes" ]] && assume_yes=1
+    [[ -z "$input" ]] && error_exit "Usage: mola delete <index|name> [-y]"
     local target_name=""
     if [[ "$input" =~ ^[0-9]+$ ]]; then
         target_name=$(get_session_by_index "$input")
@@ -422,8 +426,12 @@ delete_session() {
         return 1
     fi
 
-    read -rp "🗑️  Delete session '$target_name'? [y/N] " -n 1
-    echo
+    if (( assume_yes )); then
+        REPLY=y
+    else
+        read -rp "🗑️  Delete session '$target_name'? [y/N] " -n 1
+        echo
+    fi
     if [[ $REPLY =~ ^[Yy]$ ]]; then
         remove_session_files "$HISTORY_DIR/$target_name"
         if [[ -f "$BACK_FILE" && "$(cat "$BACK_FILE")" == "$target_name" ]]; then
@@ -446,7 +454,7 @@ Subcommands:
   back                    Toggle to the previously-active session.
   rename [idx] <name>     Rename a session (or the active one if no idx).
   autorename [idx|all]    Use the LLM to derive a descriptive title.
-  delete <idx|name>       Delete a session and its companion files.
+  delete <idx|name> [-y]  Delete a session and its companion files (-y skips confirm).
   compress                Generate/refresh the LLM summary of the active session.
   save                    Persist the active buffer to its session file.
   --help, -h              Show this help.
@@ -466,7 +474,7 @@ case "$1" in
     back)           back_conversation ;;
     rename)         rename_conversation "$2" "$3" ;;
     autorename)     autorename_conversation "$2" ;;
-    delete)         delete_session "$2" ;;
+    delete)         delete_session "$2" "$3" ;;
     compress)       compress_memory ;;
     save)           save_active ;;
     -h|--help|help) show_help ;;
