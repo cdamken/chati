@@ -27,6 +27,31 @@ carries its own internal version (shown by `chati --version`).
   - `cap_model_output` default lowered from 100000 to **24000** chars (~6k
     tokens), sized for a 32768-token window; override with `OLA_EXEC_OUTPUT_MAX`.
 
+## [1.39.0] - 2026-12-03
+
+### Changed
+- **All session commands now live under one grammar: `/session <sub>`.** The
+  flat commands (`/sessions`, `/new`, `/switch`, `/back`, `/rename`,
+  `/autorename`, `/delete`) are gone, replaced by `/session list`,
+  `/session new [name]`, `/session change <idx|name|->` (`-` = previous),
+  `/session back`, `/session rename [idx|name] <new>`,
+  `/session rename --auto [idx|all|all-force]`, `/session delete <idx|name> [-y]`
+  and `/session show`. `mola delete` grew a `-y`/`--yes` flag to skip the confirm;
+  `mola list` now marks the active session with ▶ and the previous one with ◀.
+- **Toggles follow YOU, not the session.** `FORCE_LANG`, web, think, shell (`/s`),
+  auto-accept (`/sY`), voice and colors are now user-global and sticky: a session
+  change never resets them, it just prints a one-line status banner
+  (`▶ <sess> · lang es · web off · think off · shell on`). This removes the
+  per-session settings overlay, the factory-reset-on-entry (#60), the
+  carry-preferences-across-/new dance and the split `settings_write_defaults`
+  writer — "sticky" is now the only behaviour.
+
+### Safety
+- Auto-accept (`/sY`) is the one toggle never written to disk: it stays armed for
+  the rest of the run (across `/session new/change/back`) but a FRESH launch always
+  starts with it OFF, so chati never auto-runs commands on startup without you
+  arming it that run (U6). `save_user_settings` scrubs it on the way out.
+
 ## [1.38.8] - 2026-11-26
 
 ### Changed
