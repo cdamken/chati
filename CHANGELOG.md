@@ -32,12 +32,13 @@ carries its own internal version (shown by `chati --version`).
 ### Changed
 - **All session commands now live under one grammar: `/session <sub>`.** The
   flat commands (`/sessions`, `/new`, `/switch`, `/back`, `/rename`,
-  `/autorename`, `/delete`) are gone, replaced by `/session list`,
-  `/session new [name]`, `/session change <idx|name|->` (`-` = previous),
-  `/session back`, `/session rename [idx|name] <new>`,
-  `/session rename --auto [idx|all|all-force]`, `/session delete <idx|name> [-y]`
-  and `/session show`. `mola delete` grew a `-y`/`--yes` flag to skip the confirm;
-  `mola list` now marks the active session with ▶ and the previous one with ◀.
+  `/autorename`, `/delete`) are gone, replaced by `/session` (bare = list),
+  `/session new [name]`, `/session change <idx|name>`, `/session back`,
+  `/session rename [idx|name] <new>`,
+  `/session rename --auto [idx|all|all-force]` and
+  `/session delete [-y] <idx|name>`. `mola delete` grew a `-y`/`--yes` flag to
+  skip the confirm; `mola list` now marks the active session with ▶ and the
+  previous one with ◀.
 - **Toggles follow YOU, not the session.** `FORCE_LANG`, web, think, shell (`/s`),
   auto-accept (`/sY`), voice and colors are now user-global and sticky: a session
   change never resets them, it just prints a one-line status banner
