@@ -393,8 +393,8 @@ session_status_line() {
 # thin wrapper over the `mola` backend. Toggles are sticky (user-global), so a
 # session change never resets them; it just prints the status banner. Args split
 # on whitespace; a quoted array expansion means a name like "*" is never globbed.
-# Subcommands: list · new [name] · change <idx|name|-> · back · rename [idx|name]
-# <new> · rename --auto [idx|all|all-force] · delete <idx|name> [-y] · show.
+# Subcommands: (bare = list) · new [name] · change <idx|name> · back · rename
+# [idx|name] <new> · rename --auto [idx|all|all-force] · delete [-y] <idx|name>.
 run_session_command() {
     local raw="$1" sub a yes tgt
     local -a args sargs
@@ -402,7 +402,7 @@ run_session_command() {
     sub="${args[0]:-}"
     sargs=("${args[@]:1}")
     case "$sub" in
-        ""|list|ls)
+        "")
             "$MOLA_CMD" list ;;
         new)
             "$MOLA_CMD" new "${sargs[0]:-}"
@@ -410,9 +410,7 @@ run_session_command() {
         change|switch|go)
             tgt="${sargs[0]:-}"
             if [[ -z "$tgt" ]]; then
-                echo "Usage: /session change <index|name|->   (- = previous session)"
-            elif [[ "$tgt" == "-" ]]; then
-                "$MOLA_CMD" back; session_status_line
+                echo "Usage: /session change <index|name>   (/session back toggles to the previous one)"
             else
                 "$MOLA_CMD" switch "$tgt"; session_status_line
             fi ;;
@@ -430,15 +428,13 @@ run_session_command() {
                 case "$a" in -y|--yes|yes) yes="-y" ;; *) [[ -z "$tgt" ]] && tgt="$a" ;; esac
             done
             if [[ -z "$tgt" ]]; then
-                echo "Usage: /session delete <index|name> [-y]"
+                echo "Usage: /session delete [-y] <index|name>"
             else
                 "$MOLA_CMD" delete "$tgt" $yes
             fi ;;
-        show)
-            session_status_line ;;
         *)
             echo "❓ Unknown session subcommand: '$sub'"
-            echo "   /session  list · new [name] · change <idx|name|-> · back · rename [idx|name] <new> · rename --auto [idx|all] · delete <idx|name> [-y] · show" ;;
+            echo "   /session  (bare = list) · new [name] · change <idx|name> · back · rename [idx|name] <new> · rename --auto [idx|all] · delete [-y] <idx|name>" ;;
     esac
 }
 
@@ -1434,15 +1430,13 @@ Core:
 Session Management (all under /session <sub>):
 ----------------------------------------------
 /session                     List saved conversations (▶ current, ◀ previous).
-/session list                Same as bare /session.
 /session new [name]          Start a new session (timestamp_name).
-/session change <idx|name|-> Switch to a conversation ( -  = previous session).
+/session change <idx|name>   Switch to a conversation by index or name.
 /session back                Toggle to the previously active session.
 /session rename [idx|name] <new>   Rename a session (active or by index/name).
 /session rename --auto [idx|all|all-force]   Let the AI title the session(s).
-/session delete <idx|name> [-y]    Delete a session (-y skips the confirm).
-/session show                Show the active session and your live toggles.
-(Your toggles — lang, web, think, shell /s, auto-accept /sY — follow YOU across
+/session delete [-y] <idx|name>    Delete a session (-y skips the confirm).
+(Your toggles (lang, web, think, shell /s, auto-accept /sY) follow YOU across
  sessions; a session change never resets them. Auto-accept stays on for the run
  but a fresh launch starts it off.)
 
