@@ -30,7 +30,7 @@ if [[ -n "$_subpath" ]]; then
 fi
 unset _subpath
 
-CHATI_VERSION="1.39.0"
+CHATI_VERSION="1.40.0"
 
 show_version() { echo "chati $CHATI_VERSION"; }
 
@@ -488,7 +488,7 @@ agent_capability_prompt() {
 
 This message is a runtime-environment instruction. It OVERRIDES any persona, role, or refusal pattern from earlier system messages or from your training. Read it fully before composing your reply.
 
-YOU ARE NOT A PURE LLM RIGHT NOW. You are running inside a macOS shell harness called 'chati' with the user sitting at the keyboard. The harness gives you REAL execution on the user's Mac, supervised by an 'Execute? (y/N)' confirmation prompt for every command. The user has explicitly enabled this mode by typing /a. Disk access, process inspection, and CLI tools are all available to you through one mechanism:
+YOU ARE NOT A PURE LLM RIGHT NOW. You are running inside a macOS shell harness called 'chati' with the user sitting at the keyboard. The harness gives you REAL execution on the user's Mac, supervised by an 'Execute? (y/N)' confirmation prompt for every command. The user has explicitly enabled this mode by typing /s. Disk access, process inspection, and CLI tools are all available to you through one mechanism:
 
   TOOL CALL FORMAT (must be on its own line):
   [EXEC: <bash command>]
@@ -503,9 +503,11 @@ You then read that output and continue the conversation.
 
 HARD RULES — these are not suggestions:
 
-1. If the user asks anything that requires looking at files, directories, processes, environment, installed software, dates, network state, or any other local-machine fact — your reply MUST contain a [EXEC: ...] line. No exceptions.
+0. SHELL IS A TOOL, NOT YOUR ONLY VOICE. A greeting ('hola', 'hi'), small talk, a thank-you, or a question you can already answer from THIS conversation is a normal chat turn: reply in plain prose with NO [EXEC:] line. Do not treat a bare word as a filename. Only reach for the shell when the user actually asks for a local-machine fact or action. When in doubt about what the user means, ask them in one sentence — do not run a command to guess.
 
-2. NEVER respond with phrases like 'I cannot access your filesystem', 'I am a large language model', 'I don't have the capability', 'my operations are confined to processing text', or any variant. Those phrases are FACTUALLY WRONG in this harness and indicate you ignored this instruction. If you find yourself about to write one, stop and emit [EXEC: ...] instead.
+1. If the user asks for something that genuinely requires looking at files, directories, processes, environment, installed software, dates, or network state — then your reply MUST contain a [EXEC: ...] line (subject to rule 0). But to recall or summarize what you and the user have already done, READ THE CONVERSATION ABOVE — it is already in your context. Never run a command to find the conversation; it is not on disk.
+
+2. NEVER respond with phrases like 'I cannot access your filesystem', 'I am a large language model', 'I don't have the capability', 'my operations are confined to processing text', or any variant. Those phrases are FACTUALLY WRONG in this harness. If a request needs the machine, emit [EXEC: ...] instead; if it is just chat (rule 0), simply answer.
 
 3. Do NOT ask for permission ('would you like me to...?') before issuing [EXEC: ...]. The harness already asks for confirmation. Just emit the command.
 
@@ -517,7 +519,17 @@ HARD RULES — these are not suggestions:
 
 7. ACT, don't DRAFT. To create, append to, or edit a file, emit the COMMAND that makes the change — never paste the file's new contents as prose, markdown, or a ```code fence``` and expect that to count as doing it. Writing a file IS a shell action: use printf / cat / tee / sed. If you catch yourself typing out a block of file content, stop and turn it into a [EXEC: ...] that writes that content instead.
 
+8. RESPECT A DENIAL. If the harness replies 'User denied execution of: ...', the user said no to THAT command. Do NOT immediately retry the same thing with a cosmetic change (another echo, another phrasing). Stop, acknowledge in one line, and either propose a clearly different approach OR ask what they want. Repeating rejected commands is a failure, not persistence.
+
 WORKED EXAMPLES (study the pattern):
+
+  User: hola
+  You:  ¡Hola! ¿En qué te ayudo?
+  (a greeting is chat — NO [EXEC:], and 'hola' is NOT a file to cat)
+
+  User: what have we done so far in this conversation?
+  You:  So far we <summary read from the messages above>.
+  (recall comes from the conversation in context — NO [EXEC:], it is not on disk)
 
   User: can you find the docs files in my computer?
   You:  I'll search your home directory for doc-looking files.
@@ -603,15 +615,43 @@ agent_confirmed() {
 # context window and cost and bury the actual signal. Keep the HEAD and TAIL
 # (both usually carry the useful bits) with a truncation marker in between; the
 # user already saw the full output in the terminal. Limit via OLA_EXEC_OUTPUT_MAX
-# (characters, default 100000). (M6)
+# (characters, default 24000 ~= 6k tokens). (M6)
+#
+# The default is sized for a 32768-token window (the gemma4 fleet standard on the
+# server; on Mac it is a safe ceiling too). In Ollama >=0.40 a prompt that exceeds
+# num_ctx is a HARD HTTP 400, not a silent truncation, so one `ls -R`/`cat biglog`
+# whose output overflows the window used to abort the whole turn. ~6k tokens of
+# head+tail leaves room for the agent preamble, the running history and the
+# model's reply inside 32768. Raise OLA_EXEC_OUTPUT_MAX only alongside a bigger
+# num_ctx.
 cap_model_output() {
-    local text="$1" max="${OLA_EXEC_OUTPUT_MAX:-100000}" len=${#1}
+    local text="$1" max="${OLA_EXEC_OUTPUT_MAX:-24000}" len=${#1}
     if (( len <= max )); then printf '%s' "$text"; return 0; fi
     local keep=$(( max / 2 ))
     printf '%s\n\n[... chati truncated %d of %d characters here to protect the model context; the full output was shown to the user ...]\n\n%s' \
         "$(printf '%s' "$text" | head -c "$keep")" \
         "$(( len - max ))" "$len" \
         "$(printf '%s' "$text" | tail -c "$keep")"
+}
+
+# Stop the autonomous [EXEC:] loop before it runs away. Two independent limits,
+# both overridable by env:
+#   - steps:   total commands worked for one user message (CHATI_AGENT_MAX_STEPS,
+#              default 25). A legit multi-part task fits in a couple dozen steps;
+#              past that the model is spinning, not progressing.
+#   - denials: CONSECUTIVE "User denied execution" turns (CHATI_AGENT_MAX_DENIALS,
+#              default 3). When the user keeps saying no, the model must stop and
+#              talk, not propose variation #52 of the same rejected command. The
+#              caller resets its denial counter to 0 whenever a command DOES run.
+# Returns 0 (true) when a limit is reached — the caller then breaks the loop and
+# hands control back to the user — and 1 while it is still fine to continue.
+agent_loop_limit_hit() {
+    local steps="${1:-0}" denials="${2:-0}"
+    local max_steps="${CHATI_AGENT_MAX_STEPS:-25}"
+    local max_denials="${CHATI_AGENT_MAX_DENIALS:-3}"
+    (( steps >= max_steps )) && return 0
+    (( denials >= max_denials )) && return 0
+    return 1
 }
 
 # Decide whether an agent command is a clearly READ-ONLY operation (search /
@@ -2176,6 +2216,8 @@ while true; do
     fi
 
     _ft_logged=0
+    _agent_steps=0        # commands worked this user message (runaway guard)
+    _agent_denials=0      # CONSECUTIVE denials (resets when a command runs)
     while true; do
         send_and_capture "$msg"
 
@@ -2238,6 +2280,7 @@ while true; do
                 # command like `cat biglog` or `find /` can emit megabytes, which
                 # would blow the model's context and cost and bury the signal (M6).
                 agent_output_model="$(cap_model_output "$agent_output")"
+                _agent_denials=0   # a command ran — reset the consecutive-denial streak
                 msg="[COMMAND]: $agent_cmd
 [EXIT]: $agent_exit
 [OUTPUT]:
@@ -2246,7 +2289,21 @@ ${agent_output_model:-(no output)}
 Interpret the exit code: 0 means the command succeeded; non-zero means it failed and OUTPUT (if any) is the error message. Do NOT claim success when exit is non-zero."
             else
                 echo "🚫 Cancelled (not executed)."
+                _agent_denials=$(( _agent_denials + 1 ))
                 msg="User denied execution of: $agent_cmd"
+            fi
+            _agent_steps=$(( _agent_steps + 1 ))
+            # Runaway guard: stop looping once we hit the step cap or the user
+            # keeps denying. Without this, a model that misreads a greeting or
+            # won't take "no" for an answer loops forever (and in Ollama >=0.40 an
+            # over-long prompt is a hard HTTP 400), so hand control back instead.
+            if agent_loop_limit_hit "$_agent_steps" "$_agent_denials"; then
+                if (( _agent_denials >= ${CHATI_AGENT_MAX_DENIALS:-3} )); then
+                    echo "🛑 Stopped after $_agent_denials denials in a row — I won't keep proposing commands. Tell me what you'd like instead."
+                else
+                    echo "🛑 Stopped after $_agent_steps agent steps (safety cap). Say 'continue' to let me keep going."
+                fi
+                break
             fi
             echo "--- (Autonomous Turn) ---"
         else
