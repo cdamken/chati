@@ -7,6 +7,26 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 The version here tracks the **project/repo** as a whole. The `chati` CLI also
 carries its own internal version (shown by `chati --version`).
 
+## [1.40.0] - 2026-12-03
+
+### Fixed
+- **Shell Mode no longer runs away.** With Shell Mode armed (`/s`, `/sY`) the
+  agent loop had no brake: a small model could read a greeting as a filename
+  (`hola` -> `[EXEC: cat hola]`), and when the user kept denying it just retried
+  forever (one saved session denied `hola` 52 times). A `ls -R`/`cat biglog`
+  could also overflow the context window, which on Ollama >=0.40 is a hard HTTP
+  400 that aborts the turn. Fixes:
+  - `agent_capability_prompt`: new rule 0 (a greeting / small talk / recall is
+    answered in prose, no `[EXEC:]`, and a bare word is not a filename), read
+    conversation history from context instead of the disk, rule 8 (respect a
+    denial, no cosmetic retries), and the dead `/a` reference corrected to `/s`.
+  - `agent_loop_limit_hit`: the autonomous loop now stops after
+    `CHATI_AGENT_MAX_DENIALS` consecutive denials (default 3) or
+    `CHATI_AGENT_MAX_STEPS` steps (default 25). The denial streak resets when a
+    command actually runs.
+  - `cap_model_output` default lowered from 100000 to **24000** chars (~6k
+    tokens), sized for a 32768-token window; override with `OLA_EXEC_OUTPUT_MAX`.
+
 ## [1.38.8] - 2026-11-26
 
 ### Changed

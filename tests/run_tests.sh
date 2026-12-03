@@ -486,6 +486,52 @@ test_cap_model_output() {
 }
 run_test "cap_model_output truncates huge [EXEC] output head+tail (M6)" test_cap_model_output
 
+# The DEFAULT cap must be tight enough for the 32768-token shared window: a
+# raw `ls -R`/`cat biglog` of ~60k chars must be truncated with NO env override.
+# (Regression: the old 100000-char default let such output overflow num_ctx,
+# which in Ollama >=0.40 is a hard HTTP 400 that aborted the whole turn.)
+test_cap_model_output_default_is_tight() {
+    local big capped
+    big=$(head -c 60000 /dev/zero | tr '\0' 'A')
+    capped=$(unset OLA_EXEC_OUTPUT_MAX; cap_model_output "$big")
+    [[ ${#capped} -lt ${#big} ]] || { echo "default cap did not truncate 60k chars" >&2; return 1; }
+    printf '%s' "$capped" | grep -q 'chati truncated' || { echo "default cap must mark the truncation" >&2; return 1; }
+}
+run_test "cap_model_output default cap fits the 32768 window" test_cap_model_output_default_is_tight
+
+# Runaway guard: the autonomous [EXEC:] loop must stop on a step cap OR a run of
+# consecutive denials (the 'hola -> cat hola' spiral denied 52x, and the
+# ls -R autonomous overflow, both came from this loop having no brake).
+eval "$(awk '/^agent_loop_limit_hit\(\) \{/,/^}$/' "$PROJECT_DIR/chati")"
+test_agent_loop_limit_hit() {
+    # Well within both limits -> keep going (return 1).
+    ! agent_loop_limit_hit 3 0 || { echo "stopped too early (3 steps, 0 denials)" >&2; return 1; }
+    ! agent_loop_limit_hit 0 2 || { echo "stopped too early (0 steps, 2 denials)" >&2; return 1; }
+    # Default step cap (25) reached -> stop (return 0).
+    agent_loop_limit_hit 25 0 || { echo "did not stop at the default step cap" >&2; return 1; }
+    # Default denial cap (3) reached -> stop.
+    agent_loop_limit_hit 1 3 || { echo "did not stop at the default denial cap" >&2; return 1; }
+    # Env overrides are honored.
+    CHATI_AGENT_MAX_STEPS=5 agent_loop_limit_hit 5 0 || { echo "CHATI_AGENT_MAX_STEPS override ignored" >&2; return 1; }
+    CHATI_AGENT_MAX_DENIALS=1 agent_loop_limit_hit 0 1 || { echo "CHATI_AGENT_MAX_DENIALS override ignored" >&2; return 1; }
+}
+run_test "agent_loop_limit_hit stops on step cap and consecutive denials" test_agent_loop_limit_hit
+
+# The agent capability prompt must not steer a small model into the runaway:
+# no dead /a command, a carve-out so a greeting/recall is answered in prose, a
+# rule to read history from context (not disk), and a rule to respect a denial.
+test_agent_prompt_guards() {
+    local p
+    p=$(awk '/^agent_capability_prompt\(\) \{/,/^}$/' "$PROJECT_DIR/chati")
+    printf '%s' "$p" | grep -qF 'typing /s' || { echo "prompt must reference the real toggle /s" >&2; return 1; }
+    printf '%s' "$p" | grep -qF 'typing /a' && { echo "prompt still names the dead /a command" >&2; return 1; }
+    printf '%s' "$p" | grep -qiE 'greeting|small talk' || { echo "prompt must carve out greetings/chat from EXEC" >&2; return 1; }
+    printf '%s' "$p" | grep -qi 'already in your context' || { echo "prompt must say history is in context, not on disk" >&2; return 1; }
+    printf '%s' "$p" | grep -qi 'denied execution' || { echo "prompt must tell the model to respect a denial" >&2; return 1; }
+    return 0
+}
+run_test "agent prompt carves out chat, history-recall, and denials" test_agent_prompt_guards
+
 test_chati_help_documents_aliases() {
     # chati's standard: full word + short alias, both shown in help.
     local out
