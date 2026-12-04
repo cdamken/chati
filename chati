@@ -30,7 +30,7 @@ if [[ -n "$_subpath" ]]; then
 fi
 unset _subpath
 
-CHATI_VERSION="1.40.0"
+CHATI_VERSION="1.41.0"
 
 show_version() { echo "chati $CHATI_VERSION"; }
 
@@ -1726,6 +1726,14 @@ while true; do
                 else
                     _multi=$(mktemp "${TMPDIR:-/tmp}/chati_multi.XXXXXX")
                     echo "✍️  Compose your message in $editor — save & quit to send (empty = cancel)."
+                    # Hold on the banner for a beat before $editor takes over the
+                    # screen, so there is time to read it. Press Enter to open now.
+                    # Tune with CHATI_MULTI_DELAY (seconds; 0 = no wait).
+                    _md="${CHATI_MULTI_DELAY:-5}"
+                    if [[ "$_md" =~ ^[0-9]+$ ]] && (( _md > 0 )); then
+                        read -t "$_md" -rp "   Opening $editor in ${_md}s (press Enter to open now)... " _mkey 2>/dev/null || true
+                        echo
+                    fi
                     "$editor" "$_multi"
                     if [[ -s "$_multi" ]]; then
                         msg=$(cat "$_multi")
