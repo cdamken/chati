@@ -557,6 +557,23 @@ test_chati_dispatch_has_long_forms() {
 }
 run_test "chati dispatcher accepts long and short forms" test_chati_dispatch_has_long_forms
 
+test_multi_pauses_before_editor() {
+    # /m shows the compose banner, then holds for a beat (CHATI_MULTI_DELAY) so
+    # the banner is readable before $editor takes over the screen — Enter opens
+    # it now. The pause must come BEFORE the editor launches.
+    local arm
+    arm=$(sed -n '/\/m|\/multi)/,/;;/p' "$PROJECT_DIR/chati")
+    assert_match "$arm" 'CHATI_MULTI_DELAY' "the pause is configurable via CHATI_MULTI_DELAY" \
+        && assert_match "$arm" 'read -t "\$_md"' "it waits with a timeout the user can skip with Enter" || return 1
+    # The read must appear before the "$editor" "$_multi" launch line.
+    local pause_ln editor_ln
+    pause_ln=$(printf '%s\n' "$arm" | grep -n 'read -t "\$_md"' | head -1 | cut -d: -f1)
+    editor_ln=$(printf '%s\n' "$arm" | grep -n '"\$editor" "\$_multi"' | head -1 | cut -d: -f1)
+    [[ -n "$pause_ln" && -n "$editor_ln" && "$pause_ln" -lt "$editor_ln" ]] \
+        || { echo "the pause must run before the editor launches" >&2; return 1; }
+}
+run_test "/m pauses on the banner before opening the editor" test_multi_pauses_before_editor
+
 test_shell_mode_rename_retires_old_names() {
     # Shell Mode: /shell,/s,/sY are the ONLY working commands. The old /agent,
     # /a, /aY are GONE (#47) — no arm at all, so a reflex /aY is just an unknown
