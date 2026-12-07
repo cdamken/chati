@@ -722,9 +722,25 @@ move_session_files() {
 ollama_chat_oneshot() {
     local model="$1" prompt="$2" timeout="${3:-${OLA_CURL_META_TIMEOUT:-60}}"
     [[ -z "$model" || -z "$prompt" ]] && return 1
+    # think: reasoning models (gemma4…) THINK by default on /api/chat, burning
+    #   ~1700 extra tokens and 6-8x the latency for the NON-reasoning one-shots
+    #   this serves (web router/decompose, mola autorename/compress). Emit `think`
+    #   only when OLA_THINK is set, so a call that doesn't opt in is unchanged
+    #   (and an exotic model never sees a field it might reject):
+    #     OLA_THINK=0 -> think:false (fast)   OLA_THINK=1 -> think:true   unset -> no key
+    # format: OLA_FORMAT holds a JSON schema (Ollama's structured outputs) so a
+    #   reply can't drift out of shape — the router pins an enum, the decomposer
+    #   a {queries:[...]} object. Emitted only when set.
+    local -a jqargs=(--arg m "$model" --arg p "$prompt")
+    local jqf='{model:$m, messages:[{role:"user", content:$p}], stream:false'
+    if [[ -n "${OLA_THINK:-}" ]]; then
+        if [[ "$OLA_THINK" == 1 ]]; then jqargs+=(--argjson tk true); else jqargs+=(--argjson tk false); fi
+        jqf+=', think:$tk'
+    fi
+    if [[ -n "${OLA_FORMAT:-}" ]]; then jqargs+=(--argjson fmt "$OLA_FORMAT"); jqf+=', format:$fmt'; fi
+    jqf+='}'
     local payload
-    payload=$(jq -n --arg m "$model" --arg p "$prompt" \
-        '{model:$m, messages:[{role:"user", content:$p}], stream:false}') || return 1
+    payload=$(jq -n "${jqargs[@]}" "$jqf") || return 1
     local response rc
     response=$(curl -s --max-time "$timeout" \
         -X POST "$OLLAMA_API/api/chat" \

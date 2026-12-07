@@ -507,9 +507,14 @@ Reply with ONLY one word: SEARCH or DIRECT.
 
 User message: $query"
 
-    local r
+    # OLA_THINK=0: a one-word decision never needs visible reasoning.
+    # OLA_FORMAT: pin the reply to exactly "SEARCH" or "DIRECT" so a chatty or
+    #   reasoning model can't wrap it in prose and slip past the parse.
+    local r OLA_THINK=0 OLA_FORMAT='{"type":"string","enum":["SEARCH","DIRECT"]}'
     r=$(ollama_chat_oneshot "$model" "$prompt" "$timeout") || { echo "SEARCH"; return 0; }
-    # Lenient parse — only an explicit DIRECT skips the search.
+    # Lenient parse — only an explicit DIRECT skips the search. With the enum the
+    # reply is a JSON string ("DIRECT"); the substring match covers that and a
+    # bare word, and still defaults to SEARCH on anything unexpected.
     case "$(printf '%s' "$r" | tr '[:upper:]' '[:lower:]')" in
         *direct*) echo "DIRECT" ;;
         *)        echo "SEARCH" ;;
@@ -596,13 +601,23 @@ User request: $query"
 Question: $query"
     fi
 
-    local content
+    # OLA_THINK=0: the decomposer only rewrites keywords, never needs reasoning.
+    # OLA_FORMAT: pin a {queries:[...]} object so the reply is a clean JSON array,
+    #   not free lines a chatty or reasoning model can wrap in commentary.
+    local content OLA_THINK=0 \
+        OLA_FORMAT='{"type":"object","properties":{"queries":{"type":"array","items":{"type":"string"}}},"required":["queries"]}'
     if ! content=$(ollama_chat_oneshot "$model" "$prompt" "$timeout"); then
         printf '%s\n' "$query"
         return 0
     fi
+    # Prefer the structured array; fall back to raw lines if the model ignored the
+    # schema (an older model, or an Ollama without `format`), so decompose never
+    # breaks — clean_subqueries + the original-query prepend below still apply.
+    local lines
+    lines=$(printf '%s' "$content" | jq -r '.queries[]?' 2>/dev/null)
+    [[ -z "$lines" ]] && lines="$content"
     local subs
-    subs=$(printf '%s\n' "$content" | clean_subqueries "$max_subs")
+    subs=$(printf '%s\n' "$lines" | clean_subqueries "$max_subs")
     # Always search the user's ORIGINAL query verbatim too, as a safety net: the
     # decomposer (a small model) sometimes mangles a proper noun / brand / domain
     # — e.g. \"claude.ai\" → \"claudia ai\" (#29). Prepend the original and dedup
