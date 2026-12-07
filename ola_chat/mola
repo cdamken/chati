@@ -218,7 +218,9 @@ autorename_conversation() {
 - Use underscores. NO dates. Response ONLY with the title.
 Content: $sample"
 
-    local ai_name
+    # OLA_THINK=0: a 3-5 word title never needs visible reasoning; skip it so a
+    # thinking model doesn't burn tokens and latency on this one-shot.
+    local ai_name OLA_THINK=0
     ai_name=$(ollama_chat_oneshot "$model" "$prompt" \
         | tr '[:upper:]' '[:lower:]' | tr ' ' '_' | sed 's/[^a-z0-9_]//g' | cut -c1-60)
 
@@ -376,7 +378,9 @@ ${prev_summary:-(none yet)}
 === RECENT CONVERSATION ===
 $(tail -c "${MAX_COMPRESS_CHARS:-10000}" "$ACTIVE_FILE")"
 
-    local summary
+    # OLA_THINK=0: the summary is the product here, not the model's reasoning;
+    # skip thinking so a reasoning model doesn't slow compression down.
+    local summary OLA_THINK=0
     summary=$(ollama_chat_oneshot "$model" "$prompt")
 
     if [[ -n "$summary" ]]; then

@@ -1151,6 +1151,38 @@ test_router_model_never_empty() {
 }
 run_test "router_model always returns a model name" test_router_model_never_empty
 
+# --- ollama_chat_oneshot: OLA_THINK / OLA_FORMAT payload wiring ---------------
+# Mock curl to echo the request body back as the assistant content, so the
+# payload the one-shot built becomes the function's return value and we can
+# assert on it without a network call.
+_oneshot_payload() {
+    curl() {
+        local body=""
+        while [[ $# -gt 0 ]]; do [[ "$1" == "-d" ]] && body="$2"; shift; done
+        jq -nc --argjson b "$body" '{message:{content:($b|tojson)}}'
+    }
+    ollama_chat_oneshot "m1" "hello" 5
+    unset -f curl
+}
+test_oneshot_plain_payload() {
+    # No OLA_THINK / OLA_FORMAT -> neither key is present (unchanged one-shots).
+    local OLA_THINK OLA_FORMAT; unset OLA_THINK OLA_FORMAT
+    local p; p=$(_oneshot_payload)
+    assert_eq "$(printf '%s' "$p" | jq -r 'has("think")')"  "false" "no think key by default" \
+        && assert_eq "$(printf '%s' "$p" | jq -r 'has("format")')" "false" "no format key by default"
+}
+run_test "ollama_chat_oneshot omits think/format by default" test_oneshot_plain_payload
+
+test_oneshot_think_format_payload() {
+    # The router's settings: think:false (fast) + an enum format.
+    local OLA_THINK=0 OLA_FORMAT='{"type":"string","enum":["SEARCH","DIRECT"]}'
+    local p; p=$(_oneshot_payload)
+    assert_eq "$(printf '%s' "$p" | jq -r '.think')" "false" "think:false when OLA_THINK=0" \
+        && assert_eq "$(printf '%s' "$p" | jq -c '.format.enum')" '["SEARCH","DIRECT"]' "format enum carried" \
+        && assert_eq "$(printf '%s' "$p" | jq -r '.format | type')" "object" "format is a JSON object"
+}
+run_test "ollama_chat_oneshot wires OLA_THINK and OLA_FORMAT" test_oneshot_think_format_payload
+
 # --- .env sourcing (per-machine config) ---
 test_env_file_is_sourced() {
     # lib_chat.sh must load $BASE_DIR/.env before applying defaults, so
