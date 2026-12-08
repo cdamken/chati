@@ -7,6 +7,23 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 The version here tracks the **project/repo** as a whole. The `chati` CLI also
 carries its own internal version (shown by `chati --version`).
 
+## [1.42.1] - 2026-12-08
+
+### Fixed
+- **The `/web` decomposer no longer searches a raw `{"queries":[]}` blob.** When a
+  structured model legitimately answered with an empty array ("nothing to split"),
+  the old fallback fed the raw JSON to `clean_subqueries` as a junk search term. The
+  fallback to line parsing now fires only when the reply is not a `{queries:[...]}`
+  object; a schema-compliant empty array is honoured, leaving just the original
+  query to be searched.
+
+### Internal
+- **Shellcheck ratchet made green under shellcheck 0.12.0.** The `OLA_THINK` /
+  `OLA_FORMAT` locals in `lib_web.sh` (read by `_ollama_chat_payload` via dynamic
+  scope) now carry `# shellcheck disable=SC2034` to silence the false positive, and
+  `setup.sh`'s ceiling rises to 4 for the SC2337 `grep -q` pipefail check that 0.12.0
+  added (version drift, not a regression).
+
 ## [1.42.0] - 2026-12-07
 
 ### Changed
