@@ -604,18 +604,29 @@ Question: $query"
     # OLA_THINK=0: the decomposer only rewrites keywords, never needs reasoning.
     # OLA_FORMAT: pin a {queries:[...]} object so the reply is a clean JSON array,
     #   not free lines a chatty or reasoning model can wrap in commentary.
-    local content OLA_THINK=0 \
-        OLA_FORMAT='{"type":"object","properties":{"queries":{"type":"array","items":{"type":"string"}}},"required":["queries"]}'
+    # OLA_THINK/OLA_FORMAT are read by _ollama_chat_payload via dynamic scope, so
+    # the SC2034 "appears unused" below is a false positive.
+    local content
+    # shellcheck disable=SC2034
+    local OLA_THINK=0
+    # shellcheck disable=SC2034
+    local OLA_FORMAT='{"type":"object","properties":{"queries":{"type":"array","items":{"type":"string"}}},"required":["queries"]}'
     if ! content=$(ollama_chat_oneshot "$model" "$prompt" "$timeout"); then
         printf '%s\n' "$query"
         return 0
     fi
-    # Prefer the structured array; fall back to raw lines if the model ignored the
-    # schema (an older model, or an Ollama without `format`), so decompose never
-    # breaks — clean_subqueries + the original-query prepend below still apply.
+    # Prefer the structured array; fall back to raw lines ONLY if the model ignored
+    # the schema (reply is not a {queries:[...]} object — an older model, or an Ollama
+    # without `format`), so decompose never breaks. A schema-compliant but empty
+    # {"queries":[]} is a valid "nothing to split" answer: keep lines empty so the
+    # original-query prepend below carries it, instead of leaking the raw JSON blob
+    # as a junk search term.
     local lines
-    lines=$(printf '%s' "$content" | jq -r '.queries[]?' 2>/dev/null)
-    [[ -z "$lines" ]] && lines="$content"
+    if printf '%s' "$content" | jq -e 'type=="object" and has("queries") and (.queries|type=="array")' >/dev/null 2>&1; then
+        lines=$(printf '%s' "$content" | jq -r '.queries[]?' 2>/dev/null)
+    else
+        lines="$content"
+    fi
     local subs
     subs=$(printf '%s\n' "$lines" | clean_subqueries "$max_subs")
     # Always search the user's ORIGINAL query verbatim too, as a safety net: the

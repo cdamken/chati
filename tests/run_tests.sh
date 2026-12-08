@@ -834,6 +834,20 @@ test_decompose_keeps_original_query() {
 }
 run_test "decompose_query always searches the original query (#29)" test_decompose_keeps_original_query
 
+# --- decompose_query: schema-compliant empty {"queries":[]} must not leak as a search term ---
+test_decompose_empty_queries_no_json_leak() {
+    # A structured model can legitimately answer {"queries":[]} ("nothing to split").
+    # The raw JSON must NOT become a junk search term; only the original query is searched.
+    ollama_chat_oneshot() { printf '{"queries":[]}'; }
+    decompose_model() { echo "stub-model"; }
+    local r; r=$(decompose_query "apple stock price")
+    printf '%s\n' "$r" | grep -q 'queries' \
+        && { echo "raw JSON {\"queries\":[]} leaked as a search term" >&2; return 1; }
+    [[ "$(printf '%s\n' "$r" | head -n1)" == "apple stock price" ]] \
+        || { echo "original query should still be searched" >&2; return 1; }
+}
+run_test "decompose_query drops empty {\"queries\":[]} without leaking raw JSON" test_decompose_empty_queries_no_json_leak
+
 # --- format_search_results (SearXNG JSON → LLM text block) ---
 test_format_results_fixture() {
     local out
@@ -2505,8 +2519,9 @@ phase "PHASE 4: lint (shellcheck ratchet)"
 # Per-file ceiling of `shellcheck -x -S warning` findings. The lint test fails
 # if a file goes ABOVE its number: a ratchet, warnings can only come down. Lower
 # these as the backlog is cleared; docr's 52 is the SC2155 "declare and assign
-# separately" batch (see #90). setup.sh's 2 are the SC2221/2222 duplicate-case
-# pair fixed in #98. A file not listed here gets a ceiling of 0.
+# separately" batch (see #90). setup.sh's 4 are SC2337 (grep -q exit code under
+# pipefail), a check that shellcheck 0.12.0 added — version drift, not a new
+# regression. A file not listed here gets a ceiling of 0.
 _lint_ceiling() {
     # shellcheck is a dev-only tool (needed to run these tests, never at
     # runtime), so setup.sh does NOT pull it onto every client/server box.
@@ -2514,7 +2529,7 @@ _lint_ceiling() {
         docr/docr)        echo 52 ;;
         chati)            echo 2 ;;
         lib_chat.sh)      echo 2 ;;
-        setup.sh)         echo 2 ;;
+        setup.sh)         echo 4 ;;
         *)                echo 0 ;;
     esac
 }
