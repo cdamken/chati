@@ -1953,6 +1953,20 @@ test_agent_prompt_synced_in_send_and_capture() {
 }
 run_test "agent prompt sync lives in send_and_capture (#17)" test_agent_prompt_synced_in_send_and_capture
 
+# --- A failed model call must end the agent turn, not replay the last [EXEC:] ---
+# send_and_capture keeps LAST_RESPONSE at the previous reply when ola fails, so
+# the main loop has to check its return code BEFORE extract_exec_cmd; otherwise
+# /sY re-runs the previous command up to the step cap.
+test_agent_loop_stops_on_failed_send() {
+    local loop
+    loop=$(awk '/^[[:space:]]*send_and_capture "\$msg"/,/extract_exec_cmd "\$LAST_RESPONSE"/' "$PROJECT_DIR/chati")
+    assert_match "$loop" 'send_and_capture "\$msg"; _send_rc=\$\?' \
+        "main loop captures send_and_capture's return code" \
+        && assert_match "$loop" '_send_rc != 0' \
+        "main loop bails out on a failed model call before parsing [EXEC:]"
+}
+run_test "agent loop stops when the model call fails (no stale [EXEC:] replay)" test_agent_loop_stops_on_failed_send
+
 # --- ola_stream_thinking (reasoning channel render for /think) ---
 test_ola_stream_thinking_shows_reasoning() {
     local out
