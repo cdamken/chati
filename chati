@@ -30,7 +30,7 @@ if [[ -n "$_subpath" ]]; then
 fi
 unset _subpath
 
-CHATI_VERSION="1.42.12"
+CHATI_VERSION="1.42.13"
 
 show_version() { echo "chati $CHATI_VERSION"; }
 
@@ -68,7 +68,7 @@ chati_self_update() {
         echo "   https://github.com/$CHATI_REPO/archive/refs/tags/v$latest.tar.gz" >&2
         return 1
     fi
-    if [[ -n "$(git -C "$CHATI_DIR" status --porcelain 2>/dev/null)" ]]; then
+    if [[ -n "$(git -C "$CHATI_DIR" status --porcelain --untracked-files=no 2>/dev/null)" ]]; then
         echo "chati: local changes in $CHATI_DIR — commit or stash them first, or force:" >&2
         echo "   git -C \"$CHATI_DIR\" fetch origin && git -C \"$CHATI_DIR\" reset --hard origin/main" >&2
         return 1
