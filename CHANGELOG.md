@@ -7,6 +7,19 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 The version here tracks the **project/repo** as a whole. The `chati` CLI also
 carries its own internal version (shown by `chati --version`).
 
+## [1.42.11] - 2026-12-09
+
+### Fixed
+- **`/batch` no longer misreads file names that start with digits and a dash.**
+  `10-K.txt` was parsed as range `10-` plus file `K.txt`. A range now needs a
+  space after it, and `08-10` is read as decimal.
+- **`/host https://…` survives a restart.** The scheme was dropped when saving to
+  `.env`, so the next launch used plain http. `/host` also refuses arguments that
+  are not a host, host:port or URL.
+- **`/url` on a page with no extractable text reports an error** instead of
+  sending "Could not extract text from this page." to the model as the page.
+- **`/lang` only accepts exact language codes** (`/lang ..` was accepted).
+
 ## [1.42.10] - 2026-12-09
 
 ### Fixed

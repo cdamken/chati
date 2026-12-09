@@ -30,7 +30,7 @@ if [[ -n "$_subpath" ]]; then
 fi
 unset _subpath
 
-CHATI_VERSION="1.42.10"
+CHATI_VERSION="1.42.11"
 
 show_version() { echo "chati $CHATI_VERSION"; }
 
@@ -1036,6 +1036,38 @@ macro_fola() {
     fi
 }
 
+# Split /batch arguments into BATCH_RANGE and BATCH_FILE. A range is only a
+# range when whitespace (or nothing) follows it: `10-K.txt` and
+# `2024-01-notes.txt` are file names, not `10-` + `K.txt` (#117).
+batch_split_args() {
+    BATCH_RANGE=""; BATCH_FILE="$1"
+    if [[ "$1" =~ ^([0-9]*-[0-9]*)[[:space:]]+(.+)$ ]]; then
+        BATCH_RANGE="${BASH_REMATCH[1]}"; BATCH_FILE="${BASH_REMATCH[2]}"
+    elif [[ "$1" =~ ^[0-9]*-[0-9]*$ ]]; then
+        BATCH_RANGE="$1"; BATCH_FILE=""
+    fi
+}
+
+# Exact match against VALID_LANG_CODES (the old unquoted regex let `.` match
+# any character, so `/lang ..` was accepted).
+lang_code_valid() {
+    local c
+    for c in "${VALID_LANG_CODES[@]}"; do [[ "$c" == "$1" ]] && return 0; done
+    return 1
+}
+
+# What /host writes to .env for a target: the full URL when it is https (a bare
+# host:port would come back as plain http on the next launch), else host:port.
+host_env_value() {   # host_env_value <url> <host:port>
+    if [[ "$1" == https://* ]]; then printf '%s' "$1"; else printf '%s' "$2"; fi
+}
+
+# A /host argument is a host, host:port or URL — nothing that could expand when
+# the .env line is sourced on the next launch.
+host_arg_valid() {
+    [[ "$1" =~ ^[A-Za-z0-9._:/@%+-]+$|^\[[0-9A-Fa-f:.]+\](:[0-9]+)?$|^https?://\[[0-9A-Fa-f:.]+\](:[0-9]+)?$ ]]
+}
+
 # Internal 'sola' (Serial/Batch process): stream each line as its own prompt.
 macro_sola() {
     local full_cmd_args="$1"
@@ -1045,12 +1077,8 @@ macro_sola() {
     # Two forms: "START-END FILE" (range + file) or just "FILE" (whole file).
     # The first regex matches both — when no file follows the range,
     # BASH_REMATCH[4] is empty and we report it explicitly below.
-    if [[ "$full_cmd_args" =~ ^(([0-9]*)-([0-9]*))[[:space:]]*(.*)$ ]]; then
-        range="${BASH_REMATCH[1]}"
-        file="${BASH_REMATCH[4]}"
-    else
-        file="$full_cmd_args"
-    fi
+    batch_split_args "$full_cmd_args"
+    range="$BATCH_RANGE"; file="$BATCH_FILE"
 
     if [[ -z "$file" ]]; then
         echo "❌ File path missing for batch processing."
@@ -1067,8 +1095,9 @@ macro_sola() {
     if [[ -n "$range" ]]; then
         local range_start="${range%-*}"
         local range_end="${range#*-}"
-        [[ -n "$range_start" ]] && start_line="$range_start"
-        [[ -n "$range_end" ]] && end_line="$range_end"
+        # 10#: a leading zero (`08-10`) is decimal, not an invalid octal.
+        [[ -n "$range_start" ]] && start_line=$((10#$range_start))
+        [[ -n "$range_end" ]] && end_line=$((10#$range_end))
     fi
 
     if (( start_line <= 0 || start_line > end_line )); then
@@ -2041,7 +2070,9 @@ while true; do
                     else
                         h_target="$h_arg"; [[ "$h_target" != *:* ]] && h_target="$h_target:11434"; h_url="http://$h_target"
                     fi
-                    if [[ -z "$h_url" ]]; then
+                    if ! host_arg_valid "$h_arg"; then
+                        echo "❌ Not a host: $h_arg  (use host, host:port or a URL)"
+                    elif [[ -z "$h_url" ]]; then
                         echo "❌ No endpoint #$h_arg in the list — run /host to see them."
                     else
                         h_reach=0; curl -fsS --max-time 3 "$h_url/api/version" >/dev/null 2>&1 && h_reach=1
@@ -2056,7 +2087,7 @@ while true; do
                                 if [[ -f "$CHAT_ENV" ]]; then
                                     grep -vE '^[[:space:]]*(export[[:space:]]+)?OLLAMA_HOST=' "$CHAT_ENV" > "$h_tmp" 2>/dev/null || : > "$h_tmp"
                                 else : > "$h_tmp"; fi
-                                [[ -n "$h_target" ]] && printf 'export OLLAMA_HOST="%s"\n' "$h_target" >> "$h_tmp"
+                                [[ -n "$h_target" ]] && printf 'export OLLAMA_HOST="%s"\n' "$(host_env_value "$h_url" "$h_target")" >> "$h_tmp"
                                 ( umask 077; mv "$h_tmp" "$CHAT_ENV" )
                                 if [[ -z "$h_target" ]]; then
                                     echo "🏠 Default reset to localhost and removed from .env."
@@ -2086,7 +2117,7 @@ while true; do
                     echo "(use /voice to set the TTS voice)"
                 else
                     arg_lower=$(echo "$cmd_args" | tr '[:upper:]' '[:lower:]')
-                    if [[ " ${VALID_LANG_CODES[*]} " =~ \ ${arg_lower}\  ]]; then
+                    if lang_code_valid "$arg_lower"; then
                         FORCE_LANG="$arg_lower"
                         echo "🌐 LLM response language set to: $FORCE_LANG"
                     else

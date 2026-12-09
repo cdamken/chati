@@ -1564,6 +1564,49 @@ test_lang_codes_map_to_full_names() {
 }
 run_test "every /lang code maps to a full language name" test_lang_codes_map_to_full_names
 
+# #117: small correctness items.
+for _fn in batch_split_args lang_code_valid host_env_value host_arg_valid; do
+    eval "$(awk -v f="$_fn" '$0 ~ "^"f"\\(\\) \\{", /^}$/' "$PROJECT_DIR/chati")"
+done
+test_batch_split_args() {
+    batch_split_args "10-K.txt";           assert_eq "$BATCH_RANGE|$BATCH_FILE" "|10-K.txt" "digits-dash file name" || return 1
+    batch_split_args "2024-01-notes.txt";  assert_eq "$BATCH_RANGE|$BATCH_FILE" "|2024-01-notes.txt" "date-like file name" || return 1
+    batch_split_args "5-10 my file.txt";   assert_eq "$BATCH_RANGE|$BATCH_FILE" "5-10|my file.txt" "range + file" || return 1
+    batch_split_args "-10 f.txt";          assert_eq "$BATCH_RANGE|$BATCH_FILE" "-10|f.txt" "open start" || return 1
+    batch_split_args "5- f.txt";           assert_eq "$BATCH_RANGE|$BATCH_FILE" "5-|f.txt" "open end" || return 1
+    batch_split_args "5-10";               assert_eq "$BATCH_RANGE|$BATCH_FILE" "5-10|" "range without file" || return 1
+    batch_split_args "plain.txt";          assert_eq "$BATCH_RANGE|$BATCH_FILE" "|plain.txt" "plain file"
+}
+run_test "/batch does not split file names that start with digits and a dash (#117)" test_batch_split_args
+
+test_lang_code_valid_is_exact() {
+    local VALID_LANG_CODES=(auto en es de)
+    lang_code_valid es || { echo "es rejected" >&2; return 1; }
+    local bad; for bad in ".." "e." "" "en es" "e"; do
+        if lang_code_valid "$bad"; then echo "accepted [$bad]" >&2; return 1; fi
+    done
+}
+run_test "/lang accepts only exact language codes (#117)" test_lang_code_valid_is_exact
+
+test_host_env_value_and_validation() {
+    assert_eq "$(host_env_value "https://box:11434" "box:11434")" "https://box:11434" "https is kept" || return 1
+    assert_eq "$(host_env_value "http://box:11434" "box:11434")" "box:11434" "http stays host:port" || return 1
+    local ok bad
+    for ok in box box:11434 192.168.1.5:11434 https://box.example:443 local 2 "[::1]:11434"; do
+        host_arg_valid "$ok" || { echo "rejected [$ok]" >&2; return 1; }
+    done
+    for bad in 'x$(id)' 'x`id`' 'a b' 'x";y' "x'y"; do
+        if host_arg_valid "$bad"; then echo "accepted [$bad]" >&2; return 1; fi
+    done
+}
+run_test "/host keeps https and rejects values that could expand in .env (#117)" test_host_env_value_and_validation
+
+test_fetch_url_empty_page_is_an_error() {
+    grep -q 'echo "Error: could not extract text from this page."' "$PROJECT_DIR/lib_web.sh" \
+        || { echo "empty-page message no longer starts with Error:" >&2; return 1; }
+}
+run_test "fetch_url reports an empty page as an Error (#117)" test_fetch_url_empty_page_is_an_error
+
 eval "$(grep -E '^version_gt\(\) \{' "$PROJECT_DIR/chati")"
 test_version_gt() {
     # Self-update comparison: B strictly newer than A. Must handle the 9→10 case.

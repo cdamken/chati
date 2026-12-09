@@ -72,7 +72,9 @@ fetch_url() {
     fi
     if ! grep -q '[^[:space:]]' "$out_file" 2>/dev/null; then
         rm -f "$out_file"
-        echo "Could not extract text from this page."
+        # "Error:" prefix: callers treat only `Error*` as a failure; without it
+        # this sentence was sent to the model as if it were the page (#117).
+        echo "Error: could not extract text from this page."
         return 0
     fi
     utf8_truncate "$max_chars" < "$out_file"
