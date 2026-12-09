@@ -2244,6 +2244,25 @@ test_exec_rejects_unterminated() {
 }
 run_test "extract_exec_cmd rejects a call with no closing bracket" test_exec_rejects_unterminated
 
+# #115: a carriage return or an escape sequence inside the command would let the
+# "Execute?" prompt DISPLAY something other than what runs. Refuse those calls.
+test_exec_rejects_control_chars() {
+    local cr=$'\r' esc=$'\033' bel=$'\a' tab=$'\t' r
+    if extract_exec_cmd "[EXEC: echo real #${cr}ls -la ~/Documents   ]" >/dev/null; then
+        echo "accepted a command with an embedded carriage return" >&2; return 1
+    fi
+    if extract_exec_cmd "[EXEC: echo real ${esc}[2K${esc}[1Gls]" >/dev/null; then
+        echo "accepted a command with an ANSI escape" >&2; return 1
+    fi
+    if extract_exec_cmd "[EXEC: echo a${bel}b]" >/dev/null; then
+        echo "accepted a command with a BEL" >&2; return 1
+    fi
+    # A tab is ordinary whitespace in a command and stays allowed.
+    r=$(extract_exec_cmd "[EXEC: printf 'a${tab}b']")
+    assert_eq "$r" "printf 'a${tab}b'" "a tab inside the command is kept"
+}
+run_test "extract_exec_cmd rejects control characters in the command (#115)" test_exec_rejects_control_chars
+
 # --- SECURITY: execution gate deny-by-default (HIGH #1) ---
 test_gate_denies_by_default() {
     # The single most important property: anything that isn't an explicit
@@ -2297,6 +2316,20 @@ test_agent_safe_blocks_risky() {
     done
 }
 run_test "agent_cmd_is_safe flags risky/composed commands (warning)" test_agent_safe_blocks_risky
+
+# #115: commands that looked read-only to the classifier but are not.
+test_agent_safe_closes_gaps() {
+    local c tab=$'\t'
+    for c in "env touch /tmp/x" "find .${tab}-delete" "rg --pre sh pattern ." \
+             "git branch -D main" "git tag v9" "git remote add evil http://x" \
+             "find . -fprint out.txt" "find . -fls out.txt"; do
+        if agent_cmd_is_safe "$c"; then echo "classified as safe: [$c]" >&2; return 1; fi
+    done
+    for c in "env" "git branch" "git branch -a" "git remote -v" "git tag -l" "find . -name x" "rg pattern ."; do
+        if ! agent_cmd_is_safe "$c"; then echo "no longer safe: [$c]" >&2; return 1; fi
+    done
+}
+run_test "agent_cmd_is_safe no longer passes env/find/rg/git mutations (#115)" test_agent_safe_closes_gaps
 
 # --- macro_fola (send_and_capture stubbed) ---
 test_macro_fola_real_newlines() {
