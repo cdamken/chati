@@ -196,6 +196,10 @@ curl -s --max-time "${OLA_LOAD_TIMEOUT:-900}" \
 #            (splitting a multibyte char is harmless: byte sequence is
 #            preserved across printf+cat)
 #   tee    — mirrors the full reply into the side-channel file
+# jq's stderr is captured (and replayed below) so we can tell an explicit
+# {"error": …} from Ollama apart from a timeout or stall.
+JQ_ERR_FILE=$(mktemp) || error_exit "Could not create a temp file."
+trap 'rm -f "$PAYLOAD_FILE" "$JQ_ERR_FILE"' EXIT
 if ! curl -sS --no-buffer --max-time "${OLA_CURL_TIMEOUT:-600}" \
         --connect-timeout 10 \
         --speed-limit 1 --speed-time "${OLA_STALL_TIMEOUT:-300}" \
@@ -205,7 +209,7 @@ if ! curl -sS --no-buffer --max-time "${OLA_CURL_TIMEOUT:-600}" \
     | { if [[ "${OLA_THINK:-0}" == 1 ]]; then tee >(ola_stream_thinking >&2); else cat; fi; } \
     | jq -j --unbuffered \
         'if .error then ("\nOllama error: \(.error)\n" | halt_error(1))
-         else (.message.content // "") end' \
+         else (.message.content // "") end' 2>"$JQ_ERR_FILE" \
     | { if IFS= read -r -n 1 first_byte; then
             printf '\r   \r' >&2
             # read strips a delimiter newline: empty var on success
@@ -215,9 +219,16 @@ if ! curl -sS --no-buffer --max-time "${OLA_CURL_TIMEOUT:-600}" \
         cat; } \
     | prettify_stream \
     | tee "$LAST_RESPONSE_FILE"; then
+    cat "$JQ_ERR_FILE" >&2 2>/dev/null
     echo "" >&2
     log_chat "ola: streaming failed (model=$OLLAMA_MODEL)"
     rollback_user_turn
+    # Ollama answered with an explicit error (e.g. the model failed to load):
+    # the "cold-loading / low on memory" hint below would point the wrong way.
+    if grep -q 'Ollama error:' "$JQ_ERR_FILE" 2>/dev/null; then
+        error_exit "Ollama rejected the request for '$OLLAMA_MODEL' (message above)." \
+            "If it could not load the model, its files may not match this Ollama version: run 'ollama pull $OLLAMA_MODEL' again, or pick another model with /model."
+    fi
     # A 403 (Host header rejected by a loopback-bound Ollama) lands here via
     # pipefail on the non-JSON body; give the real fix instead of blaming a stall.
     ollama_exit_if_forbidden

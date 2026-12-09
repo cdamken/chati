@@ -30,7 +30,7 @@ if [[ -n "$_subpath" ]]; then
 fi
 unset _subpath
 
-CHATI_VERSION="1.42.11"
+CHATI_VERSION="1.42.12"
 
 show_version() { echo "chati $CHATI_VERSION"; }
 
@@ -1221,6 +1221,20 @@ ocr_run_capture() {
 #   3. docr/tesseract → portable fallback (non-macOS, or Vision unavailable).
 # Force one with CHATI_OCR_ENGINE=auto|vision|tesseract. Recognition languages
 # via CHATI_OCR_LANGS (default "es-ES en-US de-DE"). Progress/warnings → stderr.
+# The docr output for input <base>, newer than <ref>: `ocr_<base>.txt` exactly,
+# else the first `ocr_<base>.*` / `ocr_<base>_*`. A bare prefix match attributed
+# factura2's text to factura (#117).
+ocr_pick_output() {   # ocr_pick_output <OCR_OUTPUTS dir> <base> <ref file>
+    local dir="$1" base="$2" ref="$3" p name first=""
+    while IFS= read -r p; do
+        name="${p##*/}"
+        [[ "$name" == "ocr_$base.txt" ]] && { printf '%s\n' "$p"; return 0; }
+        [[ -z "$first" && ( "$name" == "ocr_$base."* || "$name" == "ocr_${base}_"* ) ]] && first="$p"
+    done < <(find "$dir" -type f -name '*.txt' -newer "$ref" 2>/dev/null | sort)
+    [[ -n "$first" ]] && printf '%s\n' "$first"
+    return 0
+}
+
 ocr_files_to_text() {
     local -a files=("$@")
     local f base ocr_out nl=$'\n' combined="" i=0 n=${#files[@]} start elapsed dlog
@@ -1261,9 +1275,7 @@ ocr_files_to_text() {
             done
             wait "$pid"; printf '\r' >&2
             base=$(basename "${f%.*}")
-            ocr_out=$(find "$(dirname "$f")/OCR_OUTPUTS" -type f -name '*.txt' -newer "$f" 2>/dev/null \
-                | while IFS= read -r p; do [[ "$(basename "$p")" == "ocr_$base"* ]] && printf '%s\n' "$p"; done \
-                | head -n 1)
+            ocr_out=$(ocr_pick_output "$(dirname "$f")/OCR_OUTPUTS" "$base" "$f")
             [[ -n "$ocr_out" ]] && text=$(cat "$ocr_out")
             [[ -z "$text" && -s "$dlog" ]] && { echo "      docr said:" >&2; tail -n 3 "$dlog" | sed 's/^/      /' >&2; }
             rm -f "$dlog"

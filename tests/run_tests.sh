@@ -2036,6 +2036,38 @@ test_ola_rolls_back_user_turn_on_cancel() {
 }
 run_test "ola rolls the user turn back when the request is cancelled (#112)" test_ola_rolls_back_user_turn_on_cancel
 
+# #117: an explicit Ollama error must not get the "cold-loading" hint.
+test_ola_explicit_error_has_no_cold_load_hint() {
+    local t out; t="$(mktemp -d)"; mkdir -p "$t/bin" "$t/data"
+    printf '#!/bin/bash\nexit 0\n' > "$t/bin/nc"
+    printf '#!/bin/bash\necho "NAME ID SIZE"; echo "stub:1b x 1"\n' > "$t/bin/ollama"
+    printf '%s\n' '#!/bin/bash' 'case "$*" in *"/api/chat"*) echo "{\"error\":\"unable to load model: blob mismatch\"}" ;; *) echo "{}" ;; esac' > "$t/bin/curl"
+    chmod +x "$t/bin/nc" "$t/bin/ollama" "$t/bin/curl"
+    : > "$t/buf.jsonl"
+    out=$(PATH="$t/bin:$PATH" CHATI_DATA_HOME="$t/data" MESSAGES_FILE="$t/buf.jsonl" \
+        LAST_RESPONSE_FILE="$t/last.txt" OLLAMA_API="http://127.0.0.1:9" \
+        "$PROJECT_DIR/ola_chat/ola" "hi" 2>&1)
+    local left; left=$(wc -l < "$t/buf.jsonl" | tr -d ' ')
+    rm -rf "$t"
+    assert_match "$out" "Ollama error: unable to load model: blob mismatch" "Ollama's own message is shown" || return 1
+    assert_eq "$left" "0" "the user turn is rolled back" || return 1
+    if [[ "$out" == *cold-loading* ]]; then echo "still prints the cold-loading hint" >&2; return 1; fi
+}
+run_test "ola shows an explicit Ollama error without the cold-loading hint (#117)" test_ola_explicit_error_has_no_cold_load_hint
+
+eval "$(awk '/^ocr_pick_output\(\) \{/,/^}$/' "$PROJECT_DIR/chati")"
+test_ocr_pick_output_exact_base() {
+    local t r; t="$(mktemp -d)"; mkdir -p "$t/OCR_OUTPUTS"; : > "$t/ref"; sleep 1
+    echo two > "$t/OCR_OUTPUTS/ocr_factura2.txt"; echo one > "$t/OCR_OUTPUTS/ocr_factura.txt"
+    r=$(cat "$(ocr_pick_output "$t/OCR_OUTPUTS" factura "$t/ref")")
+    assert_eq "$r" "one" "factura gets its own text, not factura2's" || { rm -rf "$t"; return 1; }
+    rm -f "$t/OCR_OUTPUTS/ocr_factura.txt"; echo paged > "$t/OCR_OUTPUTS/ocr_factura_combined.txt"
+    r=$(cat "$(ocr_pick_output "$t/OCR_OUTPUTS" factura "$t/ref")")
+    rm -rf "$t"
+    assert_eq "$r" "paged" "falls back to ocr_<base>_*, never ocr_<base>2"
+}
+run_test "OCR fallback does not pick another file's output (#117)" test_ocr_pick_output_exact_base
+
 # --- ola_stream_thinking (reasoning channel render for /think) ---
 test_ola_stream_thinking_shows_reasoning() {
     local out
