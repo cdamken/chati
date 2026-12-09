@@ -2111,6 +2111,41 @@ test_doctor_searx_state() {
 }
 run_test "chati-doctor tells a 401 SearXNG apart from a dead one" test_doctor_searx_state
 
+# #113: with Ollama stopped, `ollama list` fails; under `set -euo pipefail` an
+# unguarded `cmd && var="$(ollama list | …)"` ends the script silently before the
+# confirmation prints. A stub ollama cannot prove this end to end (remove_all
+# evals `brew shellenv`, which puts the real ollama first), so pin the guard
+# itself: both listings carry `|| true` and target the LOCAL server, so the
+# confirmation shows the same models the removal deletes.
+test_remove_all_model_listing_is_guarded() {
+    local body lines; body=$(awk '/^remove_all\(\) \{/,/^}$/' "$PROJECT_DIR/setup.sh")
+    lines=$(printf '%s\n' "$body" | grep -F 'ollama list 2>/dev/null')
+    assert_eq "$(printf '%s\n' "$lines" | grep -c .)" "2" "remove_all lists models twice (prompt + removal)" || return 1
+    assert_eq "$(printf '%s\n' "$lines" | grep -c '|| true$')" "2" "both listings survive a stopped Ollama" || return 1
+    assert_eq "$(printf '%s\n' "$lines" | grep -c 'OLLAMA_HOST=localhost:11434 ollama list')" "2" "both listings target the local server"
+}
+run_test "setup.sh --remove-all model listing survives a stopped Ollama (#113)" test_remove_all_model_listing_is_guarded
+
+# Smoke: the real script, throwaway HOME, answer "n" -> shows the list and aborts.
+test_remove_all_prompts_and_aborts() {
+    local h out rc; h="$(mktemp -d)"
+    out=$(printf 'n\n' | HOME="$h" bash "$PROJECT_DIR/setup.sh" --remove-all 2>&1); rc=$?
+    rm -rf "$h"
+    assert_match "$out" "will DELETE the following" "confirmation is shown" \
+        && assert_match "$out" "Aborted" "answering n aborts cleanly" \
+        && assert_eq "$rc" "1" "abort exit code"
+}
+run_test "setup.sh --remove-all shows its list and aborts on n" test_remove_all_prompts_and_aborts
+
+test_remove_all_keeps_foreign_logs() {
+    local body; body=$(awk '/^remove_all\(\) \{/,/^}$/' "$PROJECT_DIR/setup.sh")
+    if printf '%s' "$body" | grep -qE 'rm -rf[^#]*"\$HOME/logs"'; then
+        echo "remove_all still deletes all of ~/logs" >&2; return 1
+    fi
+    assert_match "$body" 'rmdir "\$HOME/logs"' "~/logs is only removed when left empty"
+}
+run_test "setup.sh --remove-all only deletes chati's own logs (#113)" test_remove_all_keeps_foreign_logs
+
 test_svc_running_and_stop() {
     # Exercise chati_svc_running / chati_svc_stop against a THROWAWAY process of
     # our own (a sleep with a unique duration as the marker) — never a real
