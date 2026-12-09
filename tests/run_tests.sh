@@ -2480,6 +2480,24 @@ test_mola_rename_does_not_overwrite_existing() {
 }
 run_test "mola rename never overwrites an existing session (#111)" test_mola_rename_does_not_overwrite_existing
 
+# #116: the fine-tune log holds the full transcript; it must follow the session.
+test_mola_finetune_log_follows_session() {
+    local h; h="$(mktemp -d)"; mkdir -p "$h/finetune"
+    _mola_as "$h" A new secret >/dev/null
+    local sess; sess=$(cat "$h/instances/A/.ola_previous.txt")
+    printf '{"instruction":"x"}\n' > "$h/finetune/$sess.jsonl"
+    _mola_as "$h" A rename renamed >/dev/null
+    local now; now=$(cat "$h/instances/A/.ola_previous.txt")
+    local moved=no; [[ -f "$h/finetune/$now.jsonl" && ! -f "$h/finetune/$sess.jsonl" ]] && moved=yes
+    _mola_as "$h" A new other >/dev/null
+    yes | _mola_as "$h" A delete "$now" >/dev/null 2>&1
+    local left; left=$(ls "$h/finetune" | grep -c . || true)
+    rm -rf "$h"
+    assert_eq "$moved" "yes" "rename moves the fine-tune log" \
+        && assert_eq "$left" "0" "delete removes the fine-tune log"
+}
+run_test "mola rename/delete take the fine-tune log along (#116)" test_mola_finetune_log_follows_session
+
 # --- prettify_stream (LaTeX-ish math → Unicode, #8) ---
 test_prettify_commands() {
     local r; r=$(printf '%s' 'A \rightarrow B, \alpha \leq \beta, x \times y' | prettify_stream)
