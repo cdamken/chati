@@ -166,29 +166,19 @@ run_ocr_engine() {
     esac
 }
 
-# Function to find available AI chat command for word quality analysis
+# Find the AI chat command for the internal side-queries. Only trusted places:
+# the install's own ola_chat dir ($OLA_DIR when chati exported it, else the one
+# next to this script) and then PATH. It used to try ./ola, ./ola_chat/ola, …
+# relative to the CURRENT directory first, so running chati inside an untrusted
+# folder (an extracted archive) executed a file from that folder (#114).
 find_chat_command() {
+    local here cmd dir
+    here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
     for cmd in "ola" "fph" "fph2" "fnls"; do
-        # Check in current directory and PATH
-        if [[ -x "./$cmd" ]]; then
-            echo "./$cmd"
-            return 0
-        elif [[ -x "./ola_chat/$cmd" ]]; then
-            echo "./ola_chat/$cmd"
-            return 0
-        elif [[ -x "$OLA_DIR/$cmd" ]]; then
-            echo "$OLA_DIR/$cmd"
-            return 0
-        elif [[ -x "./ph_chat/$cmd" ]]; then
-            echo "./ph_chat/$cmd"
-            return 0
-        elif [[ -x "./ph2_chat/$cmd" ]]; then
-            echo "./ph2_chat/$cmd"
-            return 0
-        elif [[ -x "./nls_chat/$cmd" ]]; then
-            echo "./nls_chat/$cmd"
-            return 0
-        elif command -v "$cmd" >/dev/null 2>&1; then
+        for dir in "${OLA_DIR:-}" "$here/../ola_chat"; do
+            [[ -n "$dir" && -x "$dir/$cmd" ]] && { echo "$dir/$cmd"; return 0; }
+        done
+        if command -v "$cmd" >/dev/null 2>&1; then
             echo "$cmd"
             return 0
         fi
@@ -204,11 +194,21 @@ find_chat_command() {
 #   * Those commands append the turn to the live conversation. Point CHATI_DATA_HOME
 #     at a throwaway dir so these internal turns don't pollute the user's session;
 #     the endpoint config lives in the repo .env, not here, so the chat still works.
+#     CHATI_DATA_HOME alone is not enough: chati has already EXPORTED the live
+#     per-session paths (MESSAGES_FILE, LAST_RESPONSE_FILE, …) and lib_chat.sh
+#     keeps an exported value over its default, so the child would still write
+#     into the live buffer. Unset them so they are re-derived from the scratch home.
 run_ai_side_query() {
     local chat_cmd="$1" prompt_file="$2"
     [[ -n "$chat_cmd" && -f "$prompt_file" ]] || return 1
     local scratch; scratch=$(mktemp -d) || return 1
-    CHATI_DATA_HOME="$scratch" "$chat_cmd" "$(cat "$prompt_file")" 2>/dev/null
+    # The two model-selection files stay inherited (read-only here) so the
+    # side-query runs on the model the user picked.
+    env -u MESSAGES_FILE -u HISTORY_DIR -u PREVIOUS_FILE -u BACK_FILE \
+        -u DEFAULT_SYSTEM_PROMPT -u LAST_RESPONSE_FILE -u STATE_DIR \
+        -u OLA_MESSAGE_FILE -u OLA_EXTRA_SYSTEM \
+        CHATI_DATA_HOME="$scratch" \
+        "$chat_cmd" "$(cat "$prompt_file")" 2>/dev/null
     [[ -n "$scratch" && -d "$scratch" ]] && rm -rf "$scratch" 2>/dev/null
     return 0
 }

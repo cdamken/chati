@@ -7,6 +7,20 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 The version here tracks the **project/repo** as a whole. The `chati` CLI also
 carries its own internal version (shown by `chati --version`).
 
+## [1.42.5] - 2026-12-09
+
+### Fixed
+- **docr's internal AI queries no longer write into the live conversation.** The
+  side-query set only `CHATI_DATA_HOME` to a scratch dir, but chati had already
+  exported the live per-session paths (`MESSAGES_FILE`, `LAST_RESPONSE_FILE`, …)
+  and those win over the defaults, so each "analyze these OCR words" turn was
+  appended to the user's buffer. The child now runs without them (the model
+  choice is still inherited).
+- **docr no longer runs `./ola` from the current directory.** `find_chat_command`
+  tried cwd-relative executables before the install's own, so starting chati
+  inside an untrusted folder could execute a file from it. It now resolves only
+  from `$OLA_DIR`, the `ola_chat` dir next to docr, and `PATH`.
+
 ## [1.42.4] - 2026-12-09
 
 ### Fixed

@@ -123,6 +123,33 @@ if grep -q 'run_ai_side_query' "$DOCR" && ! grep -qF '$("$chat_cmd"' "$DOCR"; th
 else
     bad "AI side-queries use run_ai_side_query" "a direct \$(\$chat_cmd …) call remains"
 fi
+# #114: the side-query must not inherit the live per-session paths chati exported,
+# or the internal turn lands in the user's conversation. A stub chat command
+# records what it was handed.
+SQ_TMP="$(mktemp -d)"
+cat > "$SQ_TMP/stub" <<'STUB'
+#!/bin/bash
+printf '%s|%s|%s\n' "${MESSAGES_FILE:-unset}" "${LAST_RESPONSE_FILE:-unset}" "${ACTIVE_MODEL_FILE:-unset}"
+STUB
+chmod +x "$SQ_TMP/stub"; echo "prompt" > "$SQ_TMP/p.txt"
+sq_out=$(MESSAGES_FILE=/live/buffer LAST_RESPONSE_FILE=/live/last ACTIVE_MODEL_FILE=/live/model \
+    run_ai_side_query "$SQ_TMP/stub" "$SQ_TMP/p.txt")
+if [[ "$sq_out" == "unset|unset|/live/model" ]]; then
+    ok "side-query does not inherit the live conversation paths (keeps the model choice)"
+else
+    bad "side-query does not inherit the live conversation paths" "got: $sq_out"
+fi
+# #114: the chat command is never resolved from the current directory.
+mkdir -p "$SQ_TMP/cwd/ola_chat"
+printf '#!/bin/bash\necho planted\n' > "$SQ_TMP/cwd/ola"; cp "$SQ_TMP/cwd/ola" "$SQ_TMP/cwd/ola_chat/ola"
+chmod +x "$SQ_TMP/cwd/ola" "$SQ_TMP/cwd/ola_chat/ola"
+fc=$(cd "$SQ_TMP/cwd" && OLA_DIR="" find_chat_command)
+case "$fc" in
+    ./*|"$SQ_TMP"/*) bad "find_chat_command ignores executables in the current directory" "got: $fc" ;;
+    *)               ok  "find_chat_command ignores executables in the current directory" ;;
+esac
+command rm -r "$SQ_TMP"
+
 # D3: detection progress must go to stderr so the caller captures only the code.
 if awk '/^detect_language_with_ai\(\)/{f=1} f' "$DOCR" | grep -q 'Analyzing text for language.*>&2'; then
     ok "detect_language_with_ai progress -> stderr"
