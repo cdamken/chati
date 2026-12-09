@@ -2415,6 +2415,71 @@ test_mola_delete_rejects_traversal() {
 }
 run_test "mola delete rejects path traversal" test_mola_delete_rejects_traversal
 
+# #111: sessions must not be lost. Each test uses its own throwaway data home
+# and two instances ("terminals") A and B.
+_mola_as() {   # _mola_as <data home> <instance> <mola args…>
+    local home="$1" inst="$2"; shift 2
+    env -u MESSAGES_FILE -u ACTIVE_FILE -u HISTORY_DIR -u PREVIOUS_FILE -u BACK_FILE -u STATE_DIR \
+        CHATI_DATA_HOME="$home" CHATI_INSTANCE="$inst" "$PROJECT_DIR/ola_chat/mola" "$@"
+}
+test_mola_same_minute_new_keeps_first() {
+    local h; h="$(mktemp -d)"
+    _mola_as "$h" A new work >/dev/null
+    printf '{"role":"user","content":"keep me"}\n' > "$h/instances/A/.messages.active.ola.txt"
+    local first; first=$(cat "$h/instances/A/.ola_previous.txt")
+    _mola_as "$h" A new work >/dev/null
+    local second; second=$(cat "$h/instances/A/.ola_previous.txt")
+    local kept; kept=$(cat "$h/conversation_histories/$first" 2>/dev/null)
+    rm -rf "$h"
+    assert_eq "$second" "${first}_2" "second same-minute session gets a suffix" \
+        && assert_match "$kept" "keep me" "the first session keeps its turns"
+}
+run_test "mola new twice in one minute does not wipe the first session (#111)" test_mola_same_minute_new_keeps_first
+
+test_mola_autorename_spares_session_live_elsewhere() {
+    local h out; h="$(mktemp -d)"
+    _mola_as "$h" A new live >/dev/null
+    printf '{"role":"user","content":"in flight"}\n' > "$h/instances/A/.messages.active.ola.txt"
+    local a_sess; a_sess=$(cat "$h/instances/A/.ola_previous.txt")
+    _mola_as "$h" B new other >/dev/null
+    out=$(_mola_as "$h" B autorename all 2>&1)
+    local still=no; [[ -f "$h/conversation_histories/$a_sess" ]] && still=yes
+    rm -rf "$h"
+    assert_eq "$still" "yes" "A's live session survives B's cleanup" \
+        && assert_match "$out" "in use in another terminal" "the skip is reported"
+}
+run_test "mola autorename all spares a session live in another terminal (#111)" test_mola_autorename_spares_session_live_elsewhere
+
+test_mola_switch_saves_buffer_when_history_file_is_gone() {
+    local h; h="$(mktemp -d)"
+    _mola_as "$h" A new target >/dev/null
+    local target; target=$(cat "$h/instances/A/.ola_previous.txt")
+    _mola_as "$h" A new live >/dev/null
+    local live; live=$(cat "$h/instances/A/.ola_previous.txt")
+    printf '{"role":"user","content":"only copy"}\n' > "$h/instances/A/.messages.active.ola.txt"
+    rm -f "$h/conversation_histories/$live"      # as if removed from another terminal
+    _mola_as "$h" A switch "$target" >/dev/null
+    local saved; saved=$(cat "$h/conversation_histories/$live" 2>/dev/null)
+    rm -rf "$h"
+    assert_match "$saved" "only copy" "the buffer is written back before switching"
+}
+run_test "mola switch saves the buffer even if its history file is gone (#111)" test_mola_switch_saves_buffer_when_history_file_is_gone
+
+test_mola_rename_does_not_overwrite_existing() {
+    local h; h="$(mktemp -d)"
+    _mola_as "$h" A new one >/dev/null
+    local one; one=$(cat "$h/instances/A/.ola_previous.txt")
+    printf '{"role":"user","content":"first"}\n' > "$h/instances/A/.messages.active.ola.txt"
+    _mola_as "$h" A new two >/dev/null
+    _mola_as "$h" A rename one >/dev/null
+    local now; now=$(cat "$h/instances/A/.ola_previous.txt")
+    local kept; kept=$(cat "$h/conversation_histories/$one" 2>/dev/null)
+    rm -rf "$h"
+    assert_eq "$now" "${one}_2" "renaming onto an existing name gets a suffix" \
+        && assert_match "$kept" "first" "the existing session is not overwritten"
+}
+run_test "mola rename never overwrites an existing session (#111)" test_mola_rename_does_not_overwrite_existing
+
 # --- prettify_stream (LaTeX-ish math → Unicode, #8) ---
 test_prettify_commands() {
     local r; r=$(printf '%s' 'A \rightarrow B, \alpha \leq \beta, x \times y' | prettify_stream)

@@ -103,6 +103,31 @@ list_conversations() {
     done
 }
 
+# A session name not yet taken in $HISTORY_DIR: the name itself, else name_2,
+# name_3… Names carry a minute-resolution timestamp, so two sessions created or
+# renamed alike within the same minute used to land on the same file and the
+# second silently overwrote the first (#111).
+unique_session_name() {
+    local name="$1" cand="$1" n=2
+    while [[ -e "$HISTORY_DIR/$cand" ]]; do cand="${name}_$n"; n=$((n+1)); done
+    printf '%s' "$cand"
+}
+
+# True if ANOTHER chati instance (terminal) has this session active with turns
+# in its buffer. A live conversation exists only in that per-terminal buffer;
+# its history file stays empty until exit or a switch, so from here it looks
+# like an empty session.
+session_active_elsewhere() {
+    local name="$1" f dir
+    for f in "$CHATI_DATA_HOME/.ola_previous.txt" "$CHATI_DATA_HOME"/instances/*/.ola_previous.txt; do
+        [[ -f "$f" && "$f" != "$PREVIOUS_FILE" ]] || continue
+        [[ "$(cat "$f" 2>/dev/null)" == "$name" ]] || continue
+        dir="${f%/*}"
+        [[ -s "$dir/.messages.active.ola.txt" ]] && return 0
+    done
+    return 1
+}
+
 new_conversation() {
     local raw="$1"
     local base_name=""
@@ -115,7 +140,7 @@ new_conversation() {
 
     local timestamp
     timestamp=$(date +%Y%m%d_%H%M)
-    local name="${timestamp}_${base_name}"
+    local name; name=$(unique_session_name "${timestamp}_${base_name}")
 
     # Save current active before switching, and remember it as the "back" target.
     if [[ -s "$ACTIVE_FILE" ]]; then
@@ -153,7 +178,9 @@ switch_conversation() {
 
     local current_sess
     current_sess=$(cat "$PREVIOUS_FILE" 2>/dev/null)
-    if [[ -n "$current_sess" && -f "$HISTORY_DIR/$current_sess" ]]; then
+    # Save the buffer even when the history file is gone (deleted or renamed
+    # from another terminal): the buffer is the only copy of a live conversation.
+    if [[ -n "$current_sess" && ( -f "$HISTORY_DIR/$current_sess" || -s "$ACTIVE_FILE" ) ]]; then
         cp "$ACTIVE_FILE" "$HISTORY_DIR/$current_sess"
         echo "$current_sess" > "$BACK_FILE"
     fi
@@ -264,7 +291,9 @@ autorename_all() {
         msg_count=$(session_msg_count "$file_path")
 
         if [[ $msg_count -eq 0 ]]; then
-            if [[ "$name" != "$active_sess" ]]; then
+            if session_active_elsewhere "$name"; then
+                echo "⏭️  Skipping $name: in use in another terminal"
+            elif [[ "$name" != "$active_sess" ]]; then
                 echo "🗑️  Removing empty session: $name"
                 remove_session_files "$file_path"
             fi
@@ -320,6 +349,7 @@ rename_conversation() {
     local final_name="${timestamp}_${new_name}"
 
     if [[ "$target_sess" != "$final_name" ]]; then
+        final_name=$(unique_session_name "$final_name")
         move_session_files "$HISTORY_DIR/$target_sess" "$HISTORY_DIR/$final_name"
 
         [[ "$target_sess" == "$(cat "$PREVIOUS_FILE")" ]] && echo "$final_name" > "$PREVIOUS_FILE"

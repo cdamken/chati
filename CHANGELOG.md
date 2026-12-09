@@ -7,6 +7,17 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 The version here tracks the **project/repo** as a whole. The `chati` CLI also
 carries its own internal version (shown by `chati --version`).
 
+## [1.42.9] - 2026-12-09
+
+### Fixed
+- **A conversation that is live in one terminal can no longer be deleted from
+  another.** `/session rename --auto all` removes empty sessions, and a live
+  conversation looks empty on disk (its turns are in that terminal's buffer). It
+  now skips sessions another terminal has open, and switching sessions saves the
+  buffer even if its history file has disappeared.
+- **Two sessions created or renamed alike in the same minute no longer overwrite
+  each other.** The second one gets a `_2` suffix.
+
 ## [1.42.8] - 2026-12-09
 
 ### Fixed
