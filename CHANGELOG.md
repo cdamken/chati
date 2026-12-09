@@ -7,6 +7,16 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 The version here tracks the **project/repo** as a whole. The `chati` CLI also
 carries its own internal version (shown by `chati --version`).
 
+## [1.42.13] - 2026-12-09
+
+### Fixed
+- **Internal model calls no longer put your prompt on a command line.** The
+  one-shot call behind the web router, autorename and compress passed the whole
+  request as a `curl` argument: visible in `ps`, and failing outright on a very
+  long conversation. It now goes through a file and stdin, as in chati-linux.
+- **`--upgrade` is no longer blocked by untracked files** in the checkout; only
+  modified tracked files stop it.
+
 ## [1.42.12] - 2026-12-09
 
 ### Fixed

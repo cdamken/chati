@@ -1171,8 +1171,7 @@ run_test "router_model always returns a model name" test_router_model_never_empt
 # assert on it without a network call.
 _oneshot_payload() {
     curl() {
-        local body=""
-        while [[ $# -gt 0 ]]; do [[ "$1" == "-d" ]] && body="$2"; shift; done
+        local body; body=$(cat)   # the body arrives on stdin (--data-binary @-)
         jq -nc --argjson b "$body" '{message:{content:($b|tojson)}}'
     }
     ollama_chat_oneshot "m1" "hello" 5
@@ -2067,6 +2066,31 @@ test_ocr_pick_output_exact_base() {
     assert_eq "$r" "paged" "falls back to ocr_<base>_*, never ocr_<base>2"
 }
 run_test "OCR fallback does not pick another file's output (#117)" test_ocr_pick_output_exact_base
+
+# #118: the one-shot call must not put the prompt on any command line, and a
+# prompt larger than ARG_MAX must still go through.
+test_oneshot_prompt_not_in_argv() {
+    local t out; t="$(mktemp -d)"; mkdir -p "$t/bin"
+    printf '%s\n' '#!/bin/bash' 'printf "%s\n" "$*" > "'"$t"'/argv"; cat > "'"$t"'/body"; echo "{\"message\":{\"content\":\"pong\"}}"' > "$t/bin/curl"
+    chmod +x "$t/bin/curl"
+    local big; big=$(head -c 400000 /dev/zero | tr '\0' 'x')
+    out=$(PATH="$t/bin:$PATH" bash -c 'source "$1/lib_chat.sh" >/dev/null 2>&1; ollama_chat_oneshot stub:1b "SECRET-MARK $2"' _ "$PROJECT_DIR" "$big" 2>&1)
+    local in_argv=no in_body=no size
+    grep -q 'SECRET-MARK' "$t/argv" 2>/dev/null && in_argv=yes
+    grep -q 'SECRET-MARK' "$t/body" 2>/dev/null && in_body=yes
+    size=$(wc -c < "$t/body" 2>/dev/null | tr -d ' ')
+    rm -rf "$t"
+    assert_eq "$out" "pong" "reply comes back" && assert_eq "$in_argv" "no" "prompt is not a curl argument" \
+        && assert_eq "$in_body" "yes" "prompt is in the request body" \
+        && { (( size > 400000 )) || { echo "body truncated: $size bytes" >&2; return 1; }; }
+}
+run_test "ollama_chat_oneshot sends the prompt via stdin, not argv (#118)" test_oneshot_prompt_not_in_argv
+
+test_upgrade_ignores_untracked_files() {
+    grep -q 'status --porcelain --untracked-files=no' "$PROJECT_DIR/chati" \
+        || { echo "--upgrade would be blocked by untracked files" >&2; return 1; }
+}
+run_test "--upgrade is not blocked by untracked files (#118)" test_upgrade_ignores_untracked_files
 
 # --- ola_stream_thinking (reasoning channel render for /think) ---
 test_ola_stream_thinking_shows_reasoning() {

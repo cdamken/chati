@@ -752,7 +752,13 @@ ollama_chat_oneshot() {
     # format: OLA_FORMAT holds a JSON schema (Ollama's structured outputs) so a
     #   reply can't drift out of shape — the router pins an enum, the decomposer
     #   a {queries:[...]} object. Emitted only when set.
-    local -a jqargs=(--arg m "$model" --arg p "$prompt")
+    # Neither the prompt nor the JSON body is ever a process argument: jq reads
+    # the prompt from a file (--rawfile) and curl reads the body from stdin.
+    # As arguments they were visible in `ps` (a prompt can carry private text)
+    # and capped by ARG_MAX, which a long conversation to compress can exceed.
+    local pfile; pfile=$(mktemp) || return 1
+    printf '%s' "$prompt" > "$pfile"
+    local -a jqargs=(--arg m "$model" --rawfile p "$pfile")
     local jqf='{model:$m, messages:[{role:"user", content:$p}], stream:false'
     if [[ -n "${OLA_THINK:-}" ]]; then
         if [[ "$OLA_THINK" == 1 ]]; then jqargs+=(--argjson tk true); else jqargs+=(--argjson tk false); fi
@@ -760,14 +766,13 @@ ollama_chat_oneshot() {
     fi
     if [[ -n "${OLA_FORMAT:-}" ]]; then jqargs+=(--argjson fmt "$OLA_FORMAT"); jqf+=', format:$fmt'; fi
     jqf+='}'
-    local payload
-    payload=$(jq -n "${jqargs[@]}" "$jqf") || return 1
     local response rc
-    response=$(curl -s --max-time "$timeout" \
+    response=$(jq -n "${jqargs[@]}" "$jqf" | curl -s --max-time "$timeout" \
         -X POST "$OLLAMA_API/api/chat" \
         -H "Content-Type: application/json" \
-        -d "$payload")
+        --data-binary @-)
     rc=$?
+    rm -f "$pfile"
     # Distinguish a transport failure (curl non-zero: unreachable,
     # timeout) from a reachable server that returned no usable content —
     # both still return 1 to the caller, but the log says which, instead
