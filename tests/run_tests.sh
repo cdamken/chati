@@ -1696,6 +1696,27 @@ test_router_defaults_to_search() {
 }
 run_test "web_query_needs_search defaults to SEARCH on failure" test_router_defaults_to_search
 
+# #119: recency markers decide SEARCH without the model (which flip-flopped).
+test_router_recency_marker_forces_search() {
+    local q r
+    ollama_chat_oneshot() { echo "DIRECT"; }      # a model that always says DIRECT
+    for q in "¿Cuál es la última versión estable de Ollama?" "what is the latest stable Ollama release" \
+             "precio de apple hoy" "Wie ist das Wetter heute in Berlin" "current USD/EUR rate"; do
+        r=$(web_query_needs_search "$q" "OFF")
+        [[ "$r" == "SEARCH" ]] || { unset -f ollama_chat_oneshot; echo "[$q] -> $r" >&2; return 1; }
+    done
+    # No marker: the model still decides. Words that merely contain a marker do not count.
+    for q in "write a haiku about the sea" "explain the concurrent hashmap" "qué es un multiplicador"; do
+        r=$(web_query_needs_search "$q" "OFF")
+        [[ "$r" == "DIRECT" ]] || { unset -f ollama_chat_oneshot; echo "[$q] -> $r (want DIRECT)" >&2; return 1; }
+    done
+    # Agent mode: left to the model.
+    r=$(web_query_needs_search "organize today's downloads" "ON")
+    unset -f ollama_chat_oneshot
+    assert_eq "$r" "DIRECT" "agent mode is not overridden by a marker"
+}
+run_test "web router: a recency marker forces SEARCH (#119)" test_router_recency_marker_forces_search
+
 test_router_parses_and_takes_agent_arg() {
     # Plumbing (semantics are the model's job, tested live): the router accepts
     # the agent-mode 2nd arg (#33) and parses the model's reply either way.
