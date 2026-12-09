@@ -111,6 +111,14 @@ rollback_user_turn() {
     head -n "$MSG_LINES_BEFORE" "$MESSAGES_FILE" > "$tmp" 2>/dev/null && mv "$tmp" "$MESSAGES_FILE"
 }
 
+# Ctrl-C (or a TERM) while waiting for / streaming the reply: take the user turn
+# back out, exactly as on any other failure. Without this the cancelled request
+# stayed in the buffer and was resent as context on the next turn, where Shell
+# mode could act on something the user had just cancelled (#112). Disarmed right
+# before the assistant turn is persisted, so a late signal cannot roll back a
+# completed exchange.
+trap 'rollback_user_turn; exit 130' INT TERM
+
 # Per-session companions, end-trimmed like the old python helper did.
 PROMPT_CONTENT=""
 [[ -n "$SESSION_PROMPT" && -s "$SESSION_PROMPT" ]] && PROMPT_CONTENT=$(trim_ws "$(cat "$SESSION_PROMPT")")
@@ -246,5 +254,6 @@ if [[ ! -s "$LAST_RESPONSE_FILE" ]]; then
     error_exit "Empty response from $OLLAMA_MODEL. The model may be overloaded or misconfigured."
 fi
 
+trap - INT TERM
 # Persist the assistant turn as JSONL using the captured text.
 jq -nc --rawfile c "$LAST_RESPONSE_FILE" '{role:"assistant",content:$c}' >> "$MESSAGES_FILE"
