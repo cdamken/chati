@@ -7,6 +7,19 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 The version here tracks the **project/repo** as a whole. The `chati` CLI also
 carries its own internal version (shown by `chati --version`).
 
+## [1.42.8] - 2026-12-09
+
+### Fixed
+- **Shell mode refuses a proposed command that contains control characters.** A
+  carriage return or an ANSI escape inside `[EXEC: …]` let the text shown at the
+  "Execute? (y/N)" prompt differ from the command that ran. Such a call is now
+  rejected (tabs are still allowed).
+- **`agent_cmd_is_safe` no longer treats these as read-only:** `env <command>`,
+  `find` with `-fprint`/`-fls` or a tab-separated `-delete`, `rg --pre`, and the
+  mutating forms of `git branch` / `git tag` / `git remote`. This only affects the
+  "may modify…" warning; every command still asks. The stale comment claiming
+  safe commands run without a prompt is corrected.
+
 ## [1.42.7] - 2026-12-09
 
 ### Fixed
