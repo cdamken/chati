@@ -7,6 +7,15 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 The version here tracks the **project/repo** as a whole. The `chati` CLI also
 carries its own internal version (shown by `chati --version`).
 
+## [1.42.10] - 2026-12-09
+
+### Fixed
+- **Deleting a session now deletes its fine-tune log too.** The per-session
+  `finetune/<session>.jsonl` (full transcript plus the context sent) was left on
+  disk after `/session delete`, and a rename orphaned it. It is now removed and
+  renamed with the session, and the README documents the log and
+  `CHATI_FINETUNE_LOG=0`.
+
 ## [1.42.9] - 2026-12-09
 
 ### Fixed

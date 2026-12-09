@@ -30,7 +30,7 @@ if [[ -n "$_subpath" ]]; then
 fi
 unset _subpath
 
-CHATI_VERSION="1.42.9"
+CHATI_VERSION="1.42.10"
 
 show_version() { echo "chati $CHATI_VERSION"; }
 

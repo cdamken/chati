@@ -471,7 +471,7 @@ delete_session() {
         if [[ -f "$BACK_FILE" && "$(cat "$BACK_FILE")" == "$target_name" ]]; then
             : > "$BACK_FILE"
         fi
-        echo "✅ Session and companions deleted."
+        echo "✅ Session, companions and fine-tune log deleted."
     else
         echo "🚫 Deletion cancelled."
     fi

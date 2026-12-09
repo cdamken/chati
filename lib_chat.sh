@@ -692,6 +692,14 @@ session_msg_count() {
 # cleanup) picks up the change automatically.
 SESSION_COMPANION_SUFFIXES=(_prompt _summary _compressed_at _settings)
 
+# The fine-tune log of a session (see log_finetune_record). It lives outside
+# $HISTORY_DIR, keyed by the session name, and holds the full transcript plus
+# the context sent (OCR text, web notes), so it must be deleted and renamed
+# with the session like any other companion (#116).
+session_finetune_file() {
+    printf '%s/finetune/%s.jsonl' "$CHATI_DATA_HOME" "${1##*/}"
+}
+
 # Remove a session file and all its companions. Safe to call on a
 # nonexistent base file.
 remove_session_files() {
@@ -702,6 +710,7 @@ remove_session_files() {
     for s in "${SESSION_COMPANION_SUFFIXES[@]}"; do
         rm -f "${base}${s}"
     done
+    rm -f "$(session_finetune_file "$base")"
 }
 
 # Rename a session file together with its companions. Only the files
@@ -714,6 +723,13 @@ move_session_files() {
     for s in "${SESSION_COMPANION_SUFFIXES[@]}"; do
         [[ -f "${src}${s}" ]] && mv "${src}${s}" "${dst}${s}"
     done
+    local ft_src ft_dst
+    ft_src=$(session_finetune_file "$src"); ft_dst=$(session_finetune_file "$dst")
+    if [[ -f "$ft_src" ]]; then
+        # Append rather than overwrite if the target already has records.
+        if [[ -f "$ft_dst" ]]; then cat "$ft_src" >> "$ft_dst" && rm -f "$ft_src"
+        else mv "$ft_src" "$ft_dst"; fi
+    fi
     return 0
 }
 
