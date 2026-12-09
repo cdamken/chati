@@ -7,6 +7,16 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 The version here tracks the **project/repo** as a whole. The `chati` CLI also
 carries its own internal version (shown by `chati --version`).
 
+## [1.42.7] - 2026-12-09
+
+### Fixed
+- **Cancelling a reply with Ctrl-C no longer leaves the cancelled message in the
+  conversation.** `ola` appended the user turn before the request and only rolled
+  it back on a failed request; Ctrl-C killed it before that, so the message stayed
+  in the buffer and was sent as context on the next turn, where Shell mode could
+  act on something the user had just cancelled. `ola` now rolls the turn back on
+  INT/TERM and exits 130.
+
 ## [1.42.6] - 2026-12-09
 
 ### Fixed

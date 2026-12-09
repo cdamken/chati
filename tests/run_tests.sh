@@ -1967,6 +1967,32 @@ test_agent_loop_stops_on_failed_send() {
 }
 run_test "agent loop stops when the model call fails (no stale [EXEC:] replay)" test_agent_loop_stops_on_failed_send
 
+# #112: cancelling a request must take the user turn back out of the buffer.
+# Real ola, stubbed nc/ollama/curl (the chat request just hangs), then a TERM —
+# same trap as Ctrl-C; a background job cannot be sent INT from a script.
+test_ola_rolls_back_user_turn_on_cancel() {
+    local t pid rc; t="$(mktemp -d)"; mkdir -p "$t/bin" "$t/data"
+    printf '#!/bin/bash\nexit 0\n' > "$t/bin/nc"
+    printf '#!/bin/bash\necho "NAME ID SIZE"; echo "stub:1b x 1"\n' > "$t/bin/ollama"
+    printf '#!/bin/bash\ncase "$*" in *"/api/chat"*) sleep 6 ;; *) echo "{}" ;; esac\n' > "$t/bin/curl"
+    chmod +x "$t/bin/nc" "$t/bin/ollama" "$t/bin/curl"
+    printf '{"role":"user","content":"earlier"}\n{"role":"assistant","content":"ok"}\n' > "$t/buf.jsonl"
+    PATH="$t/bin:$PATH" CHATI_DATA_HOME="$t/data" MESSAGES_FILE="$t/buf.jsonl" \
+        LAST_RESPONSE_FILE="$t/last.txt" OLLAMA_API="http://127.0.0.1:9" \
+        "$PROJECT_DIR/ola_chat/ola" "cancel me" >/dev/null 2>&1 &
+    pid=$!
+    # Wait until the user turn is in the buffer (the request is in flight).
+    local i=0; while ! grep -q 'cancel me' "$t/buf.jsonl" 2>/dev/null && (( i < 50 )); do sleep 0.1; i=$((i+1)); done
+    grep -q 'cancel me' "$t/buf.jsonl" || { kill "$pid" 2>/dev/null; rm -rf "$t"; echo "user turn never reached the buffer" >&2; return 1; }
+    kill -TERM "$pid" 2>/dev/null; wait "$pid" 2>/dev/null; rc=$?
+    local lines last; lines=$(wc -l < "$t/buf.jsonl" | tr -d ' '); last=$(tail -n 1 "$t/buf.jsonl")
+    rm -rf "$t"
+    assert_eq "$rc" "130" "cancelled ola exits 130" \
+        && assert_eq "$lines" "2" "buffer is back to the turns before the request" \
+        && assert_match "$last" '"assistant"' "the cancelled user turn is gone"
+}
+run_test "ola rolls the user turn back when the request is cancelled (#112)" test_ola_rolls_back_user_turn_on_cancel
+
 # --- ola_stream_thinking (reasoning channel render for /think) ---
 test_ola_stream_thinking_shows_reasoning() {
     local out
