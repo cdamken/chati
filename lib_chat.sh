@@ -415,6 +415,11 @@ my $in_fence = 0;
 while (my $line = <STDIN>) {
   if ($line =~ /^\s*```/) { $in_fence = !$in_fence; print $line; next; }
   if ($in_fence) { print $line; next; }
+  # A Shell-mode tool call is a COMMAND, not prose: this same text is what
+  # extract_exec_cmd runs. Converting it turned `awk '{print $1}'` into
+  # `awk '{print 1}'`, stripped the \( \) from a find ... -delete, and made
+  # backup_2 into backup₂ (#110). Pass the line through untouched.
+  if (index($line, "[EXEC: ") >= 0) { print $line; next; }
   print process_line($line);
 }
 PRETTY_PROG

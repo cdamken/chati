@@ -2341,6 +2341,31 @@ test_prettify_keeps_currency() {
 }
 run_test "prettify leaves currency and \$VARS alone" test_prettify_keeps_currency
 
+# #110: the [EXEC: ...] line is what Shell mode executes, so the prettifier must
+# hand it over byte for byte. Each of these used to be rewritten into a
+# different (sometimes destructive) command.
+test_prettify_leaves_exec_line_alone() {
+    local cmd out
+    while IFS= read -r cmd; do
+        out=$(printf '[EXEC: %s]\n' "$cmd" | prettify_stream)
+        assert_eq "$out" "[EXEC: $cmd]" "EXEC line untouched: $cmd" || return 1
+        assert_eq "$(extract_exec_cmd "$out")" "$cmd" "extracted command equals what the model wrote" || return 1
+    done <<'CMDS'
+awk '{print $1 "\t" $2}' data.tsv
+find . -type f ! \( -name '*.keep' -o -name '*.md' \) -print
+git log HEAD^1
+grep -n '^2026' ~/log.txt
+ls ~/work/backup_2
+cp $HOME/My\ Docs/a.txt $HOME/b.txt
+sed 's/\(foo\)bar/\1/' f.txt
+CMDS
+    # Prose around it is still prettified.
+    out=$(printf 'so \\alpha it is\n[EXEC: echo x_2]\n' | prettify_stream)
+    assert_match "$out" "α" "prose line still converted" \
+        && assert_match "$out" '\[EXEC: echo x_2\]' "command line next to it untouched"
+}
+run_test "prettify never rewrites the [EXEC:] command line (#110)" test_prettify_leaves_exec_line_alone
+
 test_prettify_protects_code_fence() {
     local out; out=$(printf '```\n2^32 and \\alpha\n```\nthen \\alpha\n' | prettify_stream)
     # Inside the fence stays raw; the line after it converts.
