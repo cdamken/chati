@@ -7,6 +7,15 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 The version here tracks the **project/repo** as a whole. The `chati` CLI also
 carries its own internal version (shown by `chati --version`).
 
+## [1.42.12] - 2026-12-09
+
+### Fixed
+- **An explicit Ollama error no longer gets the "cold-loading / low on memory"
+  hint.** When Ollama answers with an error (for example a model that cannot be
+  loaded), chati shows that message and suggests re-pulling or switching model.
+- **OCR via docr no longer picks another file's text.** With `factura.pdf` and
+  `factura2.pdf` in one folder the fallback could attribute the wrong output.
+
 ## [1.42.11] - 2026-12-09
 
 ### Fixed
