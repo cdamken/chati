@@ -7,6 +7,20 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 The version here tracks the **project/repo** as a whole. The `chati` CLI also
 carries its own internal version (shown by `chati --version`).
 
+## [1.42.6] - 2026-12-09
+
+### Fixed
+- **`setup.sh --remove-all` no longer exits silently when Ollama is stopped.**
+  Listing the models failed, and under `set -euo pipefail` the unguarded
+  assignment ended the script before the confirmation was printed: no message,
+  nothing removed. The listing is now guarded.
+- **The `--remove-all` confirmation lists the models it will actually delete.** It
+  listed whatever `OLLAMA_HOST` pointed at (possibly a remote) while the removal
+  targeted the local server; both now use the local one.
+- **`--remove-all` keeps other tools' files in `~/logs`.** It deleted the whole
+  directory; it now removes only chati's, Ollama's, SearXNG's and OpenWebUI's log
+  files, and the directory only if that leaves it empty.
+
 ## [1.42.5] - 2026-12-09
 
 ### Fixed
