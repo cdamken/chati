@@ -7,6 +7,18 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 The version here tracks the **project/repo** as a whole. The `chati` CLI also
 carries its own internal version (shown by `chati --version`).
 
+## [1.42.4] - 2026-12-09
+
+### Fixed
+- **Shell mode runs the command the model wrote, not a TeX-prettified version of
+  it.** The reply is prettified before it is stored, and an `[EXEC: …]` line is
+  plain prose to the prettifier, so the command was rewritten before
+  `extract_exec_cmd` read it: `awk '{print $1}'` became `awk '{print 1}'`, a
+  `find … ! \( … \) -delete` lost its parentheses (changing what gets deleted),
+  `backup_2` became `backup₂`, `HEAD^1` became `HEAD¹`. The prettifier now passes
+  any line carrying `[EXEC: ` through untouched; prose around it is still
+  converted.
+
 ## [1.42.3] - 2026-12-09
 
 ### Fixed
