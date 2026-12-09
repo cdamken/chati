@@ -7,6 +7,19 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 The version here tracks the **project/repo** as a whole. The `chati` CLI also
 carries its own internal version (shown by `chati --version`).
 
+## [1.42.2] - 2026-12-09
+
+### Fixed
+- **`chati --doctor` no longer reports an auth-protected SearXNG as down.** The
+  probe hit each endpoint without credentials, so an instance behind Basic auth
+  answered 401 and showed up as "no responde" while `/web` and `--search` (which
+  do send `SEARXNG_USER`/`SEARXNG_PASS`) worked fine. The doctor now probes the
+  way `/web` does (credentials to https endpoints only, through a 600 config
+  file, never on argv) and tells a 401 ("pide credenciales") apart from an
+  endpoint that does not answer.
+- README version badge was left at 1.42.0 by the 1.42.1 release; it tracks
+  `VERSION` again.
+
 ## [1.42.1] - 2026-12-08
 
 ### Fixed
