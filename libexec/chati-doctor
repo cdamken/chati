@@ -26,6 +26,9 @@ CHATI_DIR="$(cd -P "$(dirname "$_src")/.." && pwd)"
 unset _src _dir
 # shellcheck source=/dev/null
 source "$CHATI_DIR/chati-common.sh"
+# searxng_auth_config lives in lib_web.sh (functions only, safe to source alone).
+# shellcheck source=/dev/null
+source "$CHATI_DIR/lib_web.sh"
 
 # One formatted status row. Pure (no I/O beyond printing) so tests can pin it.
 #   _doctor_line <ok|warn|fail> <label> <detail>
@@ -37,6 +40,35 @@ _doctor_line() {
         *)    icon="❌" ;;
     esac
     printf '%s  %-12s %s\n' "$icon" "$label" "$detail"
+}
+
+# Classify a SearXNG probe by its HTTP status. Pure, so tests can pin it.
+#   _doctor_searx_state <http_code>  ->  ok | auth | down
+# 401 is its own state: the endpoint is UP and asking for credentials, which is
+# a config problem (SEARXNG_USER/PASS), not an outage.
+_doctor_searx_state() {
+    case "$1" in
+        2??|3??) echo ok ;;
+        401)     echo auth ;;
+        *)       echo down ;;
+    esac
+}
+
+# HTTP status of one SearXNG endpoint, probed the way /web does: with the
+# configured credentials (https only, via a 600 config file, never on argv).
+# Tries the JSON API first, then the landing page (an instance with the JSON
+# format disabled still serves "/"). Prints 000 when nothing answers.
+_doctor_searx_code() {
+    local u="$1" cfg code path
+    local -a auth=()
+    cfg=$(searxng_auth_config "$u")
+    [[ -n "$cfg" ]] && auth=(--config "$cfg")
+    for path in "/search?q=ping&format=json" "/"; do
+        code=$(curl -sS -o /dev/null -w '%{http_code}' --max-time 4 "${auth[@]}" "$u$path" 2>/dev/null)
+        [[ "$(_doctor_searx_state "${code:-000}")" == ok ]] && break
+    done
+    [[ -n "$cfg" ]] && rm -f "$cfg"
+    printf '%s' "${code:-000}"
 }
 
 # Only run the probes when executed, not when sourced by a test.
@@ -85,12 +117,11 @@ if [[ ${#_sx[@]} -eq 0 ]]; then
     _doctor_line warn "SearXNG" "sin configurar (SEARXNG_URLS) — /web queda off"
 else
     for u in "${_sx[@]}"; do
-        if curl -fsS --max-time 4 "$u/search?q=ping&format=json" >/dev/null 2>&1 \
-           || curl -fsS --max-time 4 "$u/" >/dev/null 2>&1; then
-            _doctor_line ok "SearXNG" "sirve: $u"
-        else
-            _doctor_line warn "SearXNG" "no responde: $u"
-        fi
+        case "$(_doctor_searx_state "$(_doctor_searx_code "$u")")" in
+            ok)   _doctor_line ok "SearXNG" "sirve: $u" ;;
+            auth) _doctor_line warn "SearXNG" "pide credenciales (HTTP 401): $u — revisa SEARXNG_USER/SEARXNG_PASS" ;;
+            *)    _doctor_line warn "SearXNG" "no responde: $u" ;;
+        esac
     done
 fi
 

@@ -2084,6 +2084,19 @@ test_doctor_line_format() {
 }
 run_test "chati-doctor _doctor_line formats status rows" test_doctor_line_format
 
+test_doctor_searx_state() {
+    # An auth-protected endpoint that answers 401 is UP, not down: the doctor
+    # must say "credentials", never "no responde".
+    # shellcheck source=/dev/null
+    source "$PROJECT_DIR/libexec/chati-doctor"
+    assert_eq "$(_doctor_searx_state 200)" "ok"   "200 is serving" \
+        && assert_eq "$(_doctor_searx_state 302)" "ok"   "a redirect is serving" \
+        && assert_eq "$(_doctor_searx_state 401)" "auth" "401 means credentials, not an outage" \
+        && assert_eq "$(_doctor_searx_state 000)" "down" "no answer is down" \
+        && assert_eq "$(_doctor_searx_state 502)" "down" "a gateway error is down"
+}
+run_test "chati-doctor tells a 401 SearXNG apart from a dead one" test_doctor_searx_state
+
 test_svc_running_and_stop() {
     # Exercise chati_svc_running / chati_svc_stop against a THROWAWAY process of
     # our own (a sleep with a unique duration as the marker) — never a real
