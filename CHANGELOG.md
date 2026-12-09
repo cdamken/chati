@@ -7,6 +7,18 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 The version here tracks the **project/repo** as a whole. The `chati` CLI also
 carries its own internal version (shown by `chati --version`).
 
+## [1.42.15] - 2026-12-09
+
+### Fixed
+- **`setup.sh --remove-all` removes the data home chati really uses.** It already
+  deleted `~/.local/share/chati`, but it ignored `XDG_DATA_HOME` and a
+  `CHATI_DATA_HOME` set in `.env`, so with either of those the saved
+  conversations, per-terminal buffers, model choice and fine-tune logs stayed on
+  disk. The path is now resolved the same way `lib_chat.sh` does, shown in the
+  confirmation, and never removed when it points at `/` or the home directory.
+  `setup.sh --model` writes the active model to that same resolved path. The
+  README now lists the data home among the things `--remove-all` deletes (#127).
+
 ## [1.42.14] - 2026-12-09
 
 ### Fixed

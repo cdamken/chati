@@ -2,7 +2,7 @@
 
 An Ollama-centric, high-performance chat interface for the command line, with local AI service management and OpenWebUI integration.
 
-![version](https://img.shields.io/badge/version-1.42.14-blue) ![license](https://img.shields.io/badge/license-MIT-green) ![platform](https://img.shields.io/badge/platform-macOS-lightgrey)
+![version](https://img.shields.io/badge/version-1.42.15-blue) ![license](https://img.shields.io/badge/license-MIT-green) ![platform](https://img.shields.io/badge/platform-macOS-lightgrey)
 
 ## ⚡ Quick Start (macOS)
 
@@ -229,7 +229,7 @@ To tear the whole install back down — handy for testing a clean install, or mo
 ./setup.sh --remove-all
 ```
 
-It lists exactly what it will delete and asks for confirmation (add `--yes` to skip the prompt). It removes: OpenWebUI (`~/openwebui`), the local SearXNG (`~/searxng`), chati's own log files in `~/logs` (other tools' files there are kept), the `chati` PATH link, **all pulled Ollama models**, and this repo's local state (`.env`, `.active_ollama_model.txt`, `.web_cache`, `conversation_histories/`, `ola_chat/instances/`).
+It lists exactly what it will delete and asks for confirmation (add `--yes` to skip the prompt). It removes: OpenWebUI (`~/openwebui`), the local SearXNG (`~/searxng`), chati's own log files in `~/logs` (other tools' files there are kept), the `chati` PATH link, **all pulled Ollama models**, this repo's local state (`.env`, `.active_ollama_model.txt`, `.web_cache`, `conversation_histories/`, `ola_chat/instances/`), and **your data home** (`~/.local/share/chati`, or wherever `CHATI_DATA_HOME` / `XDG_DATA_HOME` point): saved conversations, per-terminal buffers, the model choice, settings and fine-tune logs.
 
 It deliberately **keeps Homebrew and its packages** (`jq`, `curl`, `ollama`, `tesseract`, …) — they're shared with the rest of your system, so removing them is out of scope. It also leaves the repo code itself. Re-install anytime with `./setup.sh`.
 

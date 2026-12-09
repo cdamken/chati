@@ -2283,6 +2283,34 @@ test_remove_all_prompts_and_aborts() {
 }
 run_test "setup.sh --remove-all shows its list and aborts on n" test_remove_all_prompts_and_aborts
 
+# #127: --remove-all must target the data home chati really uses.
+test_remove_all_data_home_resolution() {
+    local h fn d1 d2 d3 d4; h="$(mktemp -d)"; mkdir -p "$h/repo"
+    fn=$(awk '/^chati_data_home\(\) \{/,/^}$/' "$PROJECT_DIR/setup.sh")
+    d1=$(env -u CHATI_DATA_HOME -u XDG_DATA_HOME HOME="$h" REPO_ROOT="$h/repo" bash -c "$fn; chati_data_home")
+    d2=$(env -u CHATI_DATA_HOME XDG_DATA_HOME="$h/xdg" HOME="$h" REPO_ROOT="$h/repo" bash -c "$fn; chati_data_home")
+    d3=$(env CHATI_DATA_HOME="$h/custom" XDG_DATA_HOME="$h/xdg" HOME="$h" REPO_ROOT="$h/repo" bash -c "$fn; chati_data_home")
+    printf 'export CHATI_DATA_HOME="%s/fromenv"\n' "$h" > "$h/repo/.env"
+    d4=$(env -u CHATI_DATA_HOME -u XDG_DATA_HOME HOME="$h" REPO_ROOT="$h/repo" bash -c "$fn; chati_data_home")
+    rm -rf "$h"
+    assert_eq "$d1" "$h/.local/share/chati" "default data home" \
+        && assert_eq "$d2" "$h/xdg/chati" "XDG_DATA_HOME is honoured" \
+        && assert_eq "$d3" "$h/custom" "CHATI_DATA_HOME wins" \
+        && assert_eq "$d4" "$h/fromenv" "CHATI_DATA_HOME from .env is honoured"
+}
+run_test "setup.sh resolves the data home like lib_chat.sh (#127)" test_remove_all_data_home_resolution
+
+test_remove_all_lists_and_guards_data_home() {
+    local h out body; h="$(mktemp -d)"
+    out=$(printf 'n\n' | env -u CHATI_DATA_HOME HOME="$h" XDG_DATA_HOME="$h/xdg" bash "$PROJECT_DIR/setup.sh" --remove-all 2>&1)
+    rm -rf "$h"
+    body=$(awk '/^remove_all\(\) \{/,/^}$/' "$PROJECT_DIR/setup.sh")
+    assert_match "$out" "User data home:   $h/xdg/chati" "confirmation names the real data home" \
+        && assert_match "$body" 'rm -rf "\$data_home"' "removal uses the resolved data home" \
+        && assert_match "$body" 'not removing it' "refuses / and the home directory"
+}
+run_test "setup.sh --remove-all lists and removes the real data home (#127)" test_remove_all_lists_and_guards_data_home
+
 test_remove_all_keeps_foreign_logs() {
     local body; body=$(awk '/^remove_all\(\) \{/,/^}$/' "$PROJECT_DIR/setup.sh")
     if printf '%s' "$body" | grep -qE 'rm -rf[^#]*"\$HOME/logs"'; then
