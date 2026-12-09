@@ -7,6 +7,14 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 The version here tracks the **project/repo** as a whole. The `chati` CLI also
 carries its own internal version (shown by `chati --version`).
 
+## [1.42.14] - 2026-12-09
+
+### Fixed
+- **`/web` always searches when the question asks for something recent.** With
+  words like "latest", "today", "última", "hoy" or "heute" the router no longer
+  asks the model whether to search; it did so inconsistently, sometimes
+  answering "I have no internet access" with web search on.
+
 ## [1.42.13] - 2026-12-09
 
 ### Fixed

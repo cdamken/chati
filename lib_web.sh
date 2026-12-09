@@ -475,8 +475,24 @@ dedup_queries() {
 # The model is chosen by router_model() — a small installed model when one
 # is available (so the decision is near-instant), with no per-machine
 # config needed; WEB_ROUTER_MODEL still overrides it.
+# True when the message carries an explicit recency marker ("latest", "today",
+# "última", "heute"…). The model router flip-flopped on exactly these: the same
+# "latest stable version of X" question was answered DIRECT once ("I have no
+# internet access") and SEARCH a minute later (#119). A marker decides it
+# without asking the model. A needless search costs seconds; a stale answer
+# stated as current is worse.
+web_query_has_recency_marker() {
+    printf '%s' "$1" | grep -qiE \
+        '(^|[^[:alnum:]])(latest|newest|today|tonight|currently|current|right now|this (week|month|year)|[uúÚ]ltim[oa]s?|m[aá]s recientes?|hoy|actualmente|ahora mismo|aktuell(e[rsnm]?)?|heute|neueste[rsnm]?|derni[eè]re?s?|aujourd.hui)([^[:alnum:]]|$)'
+}
+
 web_query_needs_search() {
     local query="$1" agent_on="${2:-}"
+    # Not in Agent mode: there "today's downloads" is usually a local action,
+    # and the model below gets the agent note to decide.
+    if [[ "$agent_on" != "ON" && "$agent_on" != "1" ]] && web_query_has_recency_marker "$query"; then
+        echo "SEARCH"; return 0
+    fi
     local model
     model=$(router_model)
     local timeout="${WEB_ROUTER_TIMEOUT:-30}"
