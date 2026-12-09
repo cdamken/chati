@@ -7,6 +7,17 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 The version here tracks the **project/repo** as a whole. The `chati` CLI also
 carries its own internal version (shown by `chati --version`).
 
+## [1.42.3] - 2026-12-09
+
+### Fixed
+- **Shell mode no longer re-runs the previous command when the model call fails.**
+  `send_and_capture` returns non-zero and keeps `LAST_RESPONSE` at the previous
+  reply when Ollama dies, times out, or rejects an over-long prompt. The agent loop
+  ignored that return code and parsed the stale reply again, so the same `[EXEC:]`
+  ran once more: with `/sY` up to the 25-step cap without asking, with `/s` as a
+  repeated prompt for a command already executed. The loop now stops the turn on a
+  failed call.
+
 ## [1.42.2] - 2026-12-09
 
 ### Fixed

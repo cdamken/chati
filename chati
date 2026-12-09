@@ -30,7 +30,7 @@ if [[ -n "$_subpath" ]]; then
 fi
 unset _subpath
 
-CHATI_VERSION="1.42.2"
+CHATI_VERSION="1.42.3"
 
 show_version() { echo "chati $CHATI_VERSION"; }
 
@@ -2227,12 +2227,20 @@ while true; do
     _agent_steps=0        # commands worked this user message (runaway guard)
     _agent_denials=0      # CONSECUTIVE denials (resets when a command runs)
     while true; do
-        send_and_capture "$msg"
+        send_and_capture "$msg"; _send_rc=$?
 
         # Ctrl-C during generation: stop this turn, back to the prompt.
         if (( _chati_interrupted )); then
             echo
             echo "🛑 Stopped."
+            break
+        fi
+
+        # The model call failed (Ollama died, timeout, HTTP 400 on an over-long
+        # prompt). send_and_capture left LAST_RESPONSE at the PREVIOUS reply on
+        # purpose, so falling through would re-extract and re-run that reply's
+        # [EXEC:] — under /sY up to the step cap, with nobody asked. Stop here.
+        if (( _send_rc != 0 )); then
             break
         fi
 
