@@ -88,7 +88,7 @@ list_conversations() {
     list_session_files | while IFS= read -r name; do
         [[ -f "$HISTORY_DIR/$name" ]] || continue
         local msg_count
-        msg_count=$(session_msg_count "$HISTORY_DIR/$name")
+        msg_count=$(session_live_msg_count "$name" "$current_name")
         local status=""
         [[ -f "$HISTORY_DIR/${name}_summary" ]] && status="[Compressed]"
 
@@ -111,6 +111,28 @@ unique_session_name() {
     local name="$1" cand="$1" n=2
     while [[ -e "$HISTORY_DIR/$cand" ]]; do cand="${name}_$n"; n=$((n+1)); done
     printf '%s' "$cand"
+}
+
+# Message count the way the user sees the session. A live conversation exists
+# only in its terminal's buffer; the history file is written on a switch or on
+# exit, so counting the file showed the ACTIVE session as "(0 msgs)" however long
+# the chat was. Count this terminal's buffer for the active session, and the
+# other terminal's buffer for a session that is live there; the larger of buffer
+# and file wins, so a stale empty buffer never hides saved turns.
+session_live_msg_count() {   # session_live_msg_count <name> <active name>
+    local name="$1" current="$2" n f dir b
+    n=$(session_msg_count "$HISTORY_DIR/$name")
+    if [[ -n "$current" && "$name" == "$current" ]]; then
+        b=$(session_msg_count "$ACTIVE_FILE"); (( b > n )) && n=$b
+    else
+        for f in "$CHATI_DATA_HOME/.ola_previous.txt" "$CHATI_DATA_HOME"/instances/*/.ola_previous.txt; do
+            [[ -f "$f" && "$f" != "$PREVIOUS_FILE" ]] || continue
+            [[ "$(cat "$f" 2>/dev/null)" == "$name" ]] || continue
+            dir="${f%/*}"
+            b=$(session_msg_count "$dir/.messages.active.ola.txt"); (( b > n )) && n=$b
+        done
+    fi
+    echo "$n"
 }
 
 # True if ANOTHER chati instance (terminal) has this session active with turns
