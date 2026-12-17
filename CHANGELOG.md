@@ -7,6 +7,14 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 The version here tracks the **project/repo** as a whole. The `chati` CLI also
 carries its own internal version (shown by `chati --version`).
 
+## [1.42.17] - 2026-12-17
+
+### Fixed
+- **Cancelling a request can no longer leave the user turn behind.** `ola` armed
+  its Ctrl-C/TERM handler just after appending the turn to the buffer, so a
+  signal landing in between ended it without the rollback. The handler is now
+  armed before the append.
+
 ## [1.42.16] - 2026-12-17
 
 ### Fixed
