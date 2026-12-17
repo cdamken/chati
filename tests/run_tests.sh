@@ -2056,6 +2056,17 @@ test_ola_rolls_back_user_turn_on_cancel() {
 }
 run_test "ola rolls the user turn back when the request is cancelled (#112)" test_ola_rolls_back_user_turn_on_cancel
 
+# The cancel trap must be armed before the user turn is appended; armed after
+# it, a signal in between killed ola (exit 143) with the turn left in the buffer.
+test_ola_cancel_trap_armed_before_append() {
+    local f="$PROJECT_DIR/ola_chat/ola" trap_ln app_ln
+    trap_ln=$(grep -n "^trap 'rollback_user_turn; exit 130' INT TERM" "$f" | head -n 1 | cut -d: -f1)
+    app_ln=$(grep -n "'{role:\"user\",content:\$c}' >> \"\$MESSAGES_FILE\"" "$f" | head -n 1 | cut -d: -f1)
+    [[ -n "$trap_ln" && -n "$app_ln" ]] || { echo "trap or append line not found" >&2; return 1; }
+    (( trap_ln < app_ln )) || { echo "trap (line $trap_ln) is armed after the append (line $app_ln)" >&2; return 1; }
+}
+run_test "ola arms the cancel trap before appending the user turn" test_ola_cancel_trap_armed_before_append
+
 # #117: an explicit Ollama error must not get the "cold-loading" hint.
 test_ola_explicit_error_has_no_cold_load_hint() {
     local t out; t="$(mktemp -d)"; mkdir -p "$t/bin" "$t/data"
