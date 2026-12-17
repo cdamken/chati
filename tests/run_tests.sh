@@ -2517,6 +2517,25 @@ test_mola_list_shows_active() {
 }
 run_test "mola list marks the active session" test_mola_list_shows_active
 
+# The active session's turns live in the terminal buffer until a switch or exit,
+# so the list must count the buffer, not the (still empty) history file.
+test_mola_list_counts_live_buffer() {
+    local t out; t="$(mktemp -d)"
+    out=$(env -u CHATI_INSTANCE -u STATE_DIR -u OLA_DIR CHATI_DATA_HOME="$t" HISTORY_DIR="$t/conversation_histories" \
+        MESSAGES_FILE="$t/.messages.active.ola.txt" ACTIVE_FILE="$t/.messages.active.ola.txt" \
+        PREVIOUS_FILE="$t/.ola_previous.txt" BACK_FILE="$t/.ola_back.txt" bash -c '
+        m="$1/ola_chat/mola"
+        "$m" new livecount >/dev/null 2>&1
+        s=$(cat "$CHATI_DATA_HOME/.ola_previous.txt")
+        printf "user: hola\nassistant: que tal\nuser: bien\nassistant: ok\n" > "$CHATI_DATA_HOME/.messages.active.ola.txt"
+        [[ -s "$CHATI_DATA_HOME/conversation_histories/$s" ]] && echo "FILE-NOT-EMPTY"
+        "$m" list' _ "$PROJECT_DIR" 2>&1)
+    rm -rf "$t"
+    case "$out" in *FILE-NOT-EMPTY*) echo "setup wrong: history file already has turns" >&2; return 1;; esac
+    assert_match "$out" 'livecount[^(]*\(4 msgs\) \[ACTIVE\]' "active session shows its live turns"
+}
+run_test "mola list counts the active session's live buffer" test_mola_list_counts_live_buffer
+
 test_mola_save_no_active_session() {
     # With an empty PREVIOUS_FILE, save must be a clean no-op — the old
     # code degenerated into `cp file $HISTORY_DIR/` ("is a directory").

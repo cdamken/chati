@@ -7,6 +7,15 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 The version here tracks the **project/repo** as a whole. The `chati` CLI also
 carries its own internal version (shown by `chati --version`).
 
+## [1.42.16] - 2026-12-17
+
+### Fixed
+- **`/session` shows the real message count of the active session.** A live
+  conversation exists only in its terminal's buffer until a switch or exit, and
+  the list counted the history file, so the session you were in showed
+  `(0 msgs)` however long the chat was. The list now counts the buffer for the
+  active session, and for a session that is live in another terminal.
+
 ## [1.42.15] - 2026-12-09
 
 ### Fixed
