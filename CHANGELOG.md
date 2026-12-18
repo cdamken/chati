@@ -7,6 +7,16 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 The version here tracks the **project/repo** as a whole. The `chati` CLI also
 carries its own internal version (shown by `chati --version`).
 
+## [1.42.18] - 2026-12-18
+
+### Fixed
+- **Asking for a web search now gets one.** With `/web` on, the router that
+  decides per message whether to search is a small model, and it answered
+  DIRECT to "puedes buscar eso de X en la web?"; the reply then claimed it could
+  not browse. A plain request for the web ("en la web", "en internet", "look it
+  up", "search the web", "im Internet"…) now decides SEARCH without asking the
+  model, in Agent mode too. Merely mentioning the web or Google does not.
+
 ## [1.42.17] - 2026-12-17
 
 ### Fixed

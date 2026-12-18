@@ -486,8 +486,20 @@ web_query_has_recency_marker() {
         '(^|[^[:alnum:]])(latest|newest|today|tonight|currently|current|right now|this (week|month|year)|[uúÚ]ltim[oa]s?|m[aá]s recientes?|hoy|actualmente|ahora mismo|aktuell(e[rsnm]?)?|heute|neueste[rsnm]?|derni[eè]re?s?|aujourd.hui)([^[:alnum:]]|$)'
 }
 
+# True when the user plainly ASKS for a web search ("búscalo en la web", "look it
+# up", "such im Internet"). With /web on, the model router answered DIRECT to
+# "puedes buscar eso de X en la web?" and the answer then claimed it could not
+# browse. Somebody who asks for the web gets the web, in any mode.
+web_query_asks_for_web() {
+    printf '%s' "$1" | grep -qiE \
+        '(^|[^[:alnum:]])((en|por|de|del) (la |el )?(web|internet)|en l(i|í)nea|(on|in|from) the (web|internet)|(search|look|check|find)( (it|this|that|him|her|them))?( up)? online|web ?search|search (the )?web|look (it|this|that) up|google(a|al[oa]|ar|e|n)|google (it|this|that)|im (web|internet|netz)|sur (le web|internet))([^[:alnum:]]|$)'
+}
+
 web_query_needs_search() {
     local query="$1" agent_on="${2:-}"
+    if web_query_asks_for_web "$query"; then
+        echo "SEARCH"; return 0
+    fi
     # Not in Agent mode: there "today's downloads" is usually a local action,
     # and the model below gets the agent note to decide.
     if [[ "$agent_on" != "ON" && "$agent_on" != "1" ]] && web_query_has_recency_marker "$query"; then
