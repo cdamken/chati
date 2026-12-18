@@ -1717,6 +1717,28 @@ test_router_recency_marker_forces_search() {
 }
 run_test "web router: a recency marker forces SEARCH (#119)" test_router_recency_marker_forces_search
 
+# An explicit "search the web" decides SEARCH without the model, agent mode included.
+test_router_explicit_web_request_forces_search() {
+    local q r a
+    ollama_chat_oneshot() { echo "DIRECT"; }      # a model that always says DIRECT
+    for q in "puedes buscar eso de Calupoh en la web?" "búscalo en internet" "busca en línea quién es" \
+             "can you look it up?" "search the web for calupoh" "look this up online" "googlea calupoh" \
+             "such das im Internet" "cherche sur internet"; do
+        for a in OFF ON; do
+            r=$(web_query_needs_search "$q" "$a")
+            [[ "$r" == "SEARCH" ]] || { unset -f ollama_chat_oneshot; echo "[$q] agent=$a -> $r" >&2; return 1; }
+        done
+    done
+    # Merely mentioning the web or Google is not a request to search it.
+    for q in "explain how the internet works" "write a haiku about google" "qué es un servidor web" \
+             "how do online banks make money"; do
+        r=$(web_query_needs_search "$q" "OFF")
+        [[ "$r" == "DIRECT" ]] || { unset -f ollama_chat_oneshot; echo "[$q] -> $r (want DIRECT)" >&2; return 1; }
+    done
+    unset -f ollama_chat_oneshot
+}
+run_test "web router: an explicit request for the web forces SEARCH" test_router_explicit_web_request_forces_search
+
 test_router_parses_and_takes_agent_arg() {
     # Plumbing (semantics are the model's job, tested live): the router accepts
     # the agent-mode 2nd arg (#33) and parses the model's reply either way.
