@@ -834,6 +834,53 @@ test_decompose_keeps_original_query() {
 }
 run_test "decompose_query always searches the original query (#29)" test_decompose_keeps_original_query
 
+# --- decompose_query: no padding, no chat wrapper, lone names quoted ---
+test_decompose_drops_padding() {
+    # What a small model really returned for "puedes buscar eso de Calupoh en la
+    # web?": the cap filled with the wrapper's own words. One search is right.
+    ollama_chat_oneshot() { echo '{"queries":["Calupoh","Calupoh web search","Calupoh website","buscador Calupoh","Calupoh online","Calupoh web","Calupoh buscador","calupo meme","luisito comunica"]}'; }
+    decompose_model() { echo "stub-model"; }
+    local r; r=$(decompose_query "puedes buscar eso de Calupoh en la web?")
+    unset -f ollama_chat_oneshot decompose_model
+    assert_eq "$r" '"Calupoh"' "one quoted search for the name, nothing else"
+}
+run_test "decompose_query drops padding and the chat wrapper" test_decompose_drops_padding
+
+test_decompose_keeps_real_splits() {
+    decompose_model() { echo "stub-model"; }
+    ollama_chat_oneshot() { echo '{"queries":["apple stock price today","microsoft stock price today","apple stock","stock price wikipedia"]}'; }
+    local r; r=$(decompose_query "apple and microsoft stock price today" | paste -sd'|' -)
+    assert_eq "$r" "apple and microsoft stock price today|apple stock price today|microsoft stock price today" "one query per named thing survives" \
+        || { unset -f ollama_chat_oneshot decompose_model; return 1; }
+    # A reference back to the conversation may use the context's names.
+    local cf; cf=$(mktemp); printf 'user: tell me about the EAC\nassistant: Kenya, Uganda and Burundi.\n' > "$cf"
+    ollama_chat_oneshot() { echo '{"queries":["Kenya current president 2026","Uganda current president 2026","Burundi current president 2026","Luisito Comunica video"]}'; }
+    r=$(decompose_query "current presidents of those countries" "$cf" | paste -sd'|' -); rm -f "$cf"
+    unset -f ollama_chat_oneshot decompose_model
+    assert_eq "$r" "current presidents of those countries|Kenya current president 2026|Uganda current president 2026|Burundi current president 2026" "context names allowed for a back-reference"
+}
+run_test "decompose_query keeps real splits (several things, references)" test_decompose_keeps_real_splits
+
+test_strip_search_request() {
+    local q want got
+    while IFS='|' read -r q want; do
+        got=$(strip_search_request "$q")
+        [[ "$got" == "$want" ]] || { echo "[$q] -> [$got], want [$want]" >&2; return 1; }
+    done <<'CASES'
+puedes buscar eso de Calupoh en la web?|Calupoh
+¿Podrías buscar en internet quién ganó el mundial 2026?|quién ganó el mundial 2026
+busca calupoh|calupoh
+can you look up the Ollama release notes online?|the Ollama release notes
+Y calupet?|calupet
+qué es un calupoh|calupoh
+what is a quokka?|quokka
+qué es un servidor web|qué es un servidor web
+search engines compared|search engines compared
+no me conecto a claude.ai|no me conecto a claude.ai
+CASES
+}
+run_test "strip_search_request keeps what to search, drops the wrapper" test_strip_search_request
+
 # --- decompose_query: schema-compliant empty {"queries":[]} must not leak as a search term ---
 test_decompose_empty_queries_no_json_leak() {
     # A structured model can legitimately answer {"queries":[]} ("nothing to split").
@@ -1706,7 +1753,7 @@ test_router_recency_marker_forces_search() {
         [[ "$r" == "SEARCH" ]] || { unset -f ollama_chat_oneshot; echo "[$q] -> $r" >&2; return 1; }
     done
     # No marker: the model still decides. Words that merely contain a marker do not count.
-    for q in "write a haiku about the sea" "explain the concurrent hashmap" "qué es un multiplicador"; do
+    for q in "write a haiku about the sea" "explain the concurrent hashmap" "explícame el multiplicador actualizado"; do
         r=$(web_query_needs_search "$q" "OFF")
         [[ "$r" == "DIRECT" ]] || { unset -f ollama_chat_oneshot; echo "[$q] -> $r (want DIRECT)" >&2; return 1; }
     done
@@ -1730,7 +1777,7 @@ test_router_explicit_web_request_forces_search() {
         done
     done
     # Merely mentioning the web or Google is not a request to search it.
-    for q in "explain how the internet works" "write a haiku about google" "qué es un servidor web" \
+    for q in "explain how the internet works" "write a haiku about google" "explícame un servidor web" \
              "how do online banks make money"; do
         r=$(web_query_needs_search "$q" "OFF")
         [[ "$r" == "DIRECT" ]] || { unset -f ollama_chat_oneshot; echo "[$q] -> $r (want DIRECT)" >&2; return 1; }
@@ -1738,6 +1785,39 @@ test_router_explicit_web_request_forces_search() {
     unset -f ollama_chat_oneshot
 }
 run_test "web router: an explicit request for the web forces SEARCH" test_router_explicit_web_request_forces_search
+
+# Lookups, follow-ups and a bare "use the web" decide SEARCH without the model.
+test_router_lookup_and_bare_demand() {
+    local q r
+    ollama_chat_oneshot() { echo "DIRECT"; }
+    local _RECENT_TURNS=$'user: puedes buscar eso de Calupoh en la web?\nassistant: una raza\nuser: Y calupet?\nassistant: N/A\nuser: como que N/A! que respuesta es esa!\nassistant: perdón'
+    for q in "Y calupet?" "qué es un calupoh" "who is the CEO of Krka" "SI OCUPAS WEB!" "look it up"; do
+        r=$(web_query_needs_search "$q" "ON")
+        [[ "$r" == "SEARCH" ]] || { unset -f ollama_chat_oneshot; echo "[$q] -> $r" >&2; return 1; }
+    done
+    for q in "qué hay en mi carpeta Downloads" "como que N/A! que respuesta es esa!" "organiza mi carpeta" "qué opinas de este texto" "explica la recursión"; do
+        r=$(web_query_needs_search "$q" "ON")
+        [[ "$r" == "DIRECT" ]] || { unset -f ollama_chat_oneshot; echo "[$q] -> $r (want DIRECT)" >&2; return 1; }
+    done
+    unset -f ollama_chat_oneshot
+    # The bare demand searches the question it is about, not itself.
+    assert_eq "$(web_search_subject "SI OCUPAS WEB!")" "Y calupet?" "bare demand resolves to the last lookup" || return 1
+    assert_eq "$(web_search_subject "busca calupoh")" "busca calupoh" "a message with a subject is left alone"
+}
+run_test "web router: lookups, follow-ups and a bare web demand force SEARCH" test_router_lookup_and_bare_demand
+
+test_web_answer_is_unknown() {
+    local a
+    for a in "N/A" "**N/A**" "No tengo información en mi base de datos sobre eso. ¿Podrías darme más contexto?" \
+             "Como soy una inteligencia artificial, no tengo la capacidad de navegar por la web" "I don't have information about that." ""; do
+        web_answer_is_unknown "$a" || { echo "should count as no answer: [$a]" >&2; return 1; }
+    done
+    for a in "El Calupoh es una raza de perro conocida como el perro lobo mexicano." "Claro, aquí va un haiku sobre el mar"; do
+        web_answer_is_unknown "$a" && { echo "is a real answer: [$a]" >&2; return 1; }
+    done
+    return 0
+}
+run_test "web_answer_is_unknown spots a non-answer (N/A, no tengo información)" test_web_answer_is_unknown
 
 test_router_parses_and_takes_agent_arg() {
     # Plumbing (semantics are the model's job, tested live): the router accepts
