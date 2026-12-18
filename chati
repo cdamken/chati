@@ -30,7 +30,7 @@ if [[ -n "$_subpath" ]]; then
 fi
 unset _subpath
 
-CHATI_VERSION="1.42.18"
+CHATI_VERSION="1.42.19"
 
 show_version() { echo "chati $CHATI_VERSION"; }
 
@@ -975,7 +975,10 @@ augment_message() {
             :
         else
         local notes today
-        notes=$(do_web_research "$m")
+        # "SI OCUPAS WEB!" names nothing to look up: search the question it is about.
+        local m_search; m_search=$(web_search_subject "$m")
+        notes=$(do_web_research "$m_search")
+        [[ "$m_search" != "$m" ]] && m="$m (about: $m_search)"
         today=$(date +%Y-%m-%d)
         if [[ -n "$notes" ]]; then
             m="[STRICT RESEARCH RULES — read before answering]
@@ -2388,6 +2391,18 @@ Interpret the exit code: 0 means the command succeeded; non-zero means it failed
             break
         fi
     done
+
+    # /web is on, the router said "no search needed", and the model then had
+    # nothing ("N/A", "no tengo información", "I can't browse"): it did not
+    # know after all, so answer again, this time WITH a search. Once per turn.
+    if [[ "$WEB_MODE" == "ON" && "${WEB_AUTO:-1}" == "1" && "$msg" != *"[RESEARCH NOTES]"* \
+          && "$msg" != "[NOTICE]"* && "$msg" != *"] [NOTICE]"* \
+          && ${_send_rc:-0} -eq 0 && ${_chati_interrupted:-0} -eq 0 && ${_agent_steps:-0} -eq 0 ]] \
+       && web_answer_is_unknown "$LAST_RESPONSE"; then
+        echo "🔎 The model had no answer — searching the web instead..." >&2
+        msg=$(WEB_AUTO=0 augment_message "$raw_user_msg")
+        if (( ! ${_chati_interrupted:-0} )); then send_and_capture "$msg"; fi
+    fi
 
     # Remember this turn (raw question + trimmed answer) so the next /web
     # query can resolve references like "those"/"it" against it. Kept in

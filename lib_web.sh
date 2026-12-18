@@ -495,10 +495,79 @@ web_query_asks_for_web() {
         '(^|[^[:alnum:]])((en|por|de|del) (la |el )?(web|internet)|en l(i|í)nea|(on|in|from) the (web|internet)|(search|look|check|find)( (it|this|that|him|her|them))?( up)? online|web ?search|search (the )?web|look (it|this|that) up|google(a|al[oa]|ar|e|n)|google (it|this|that)|im (web|internet|netz)|sur (le web|internet))([^[:alnum:]]|$)'
 }
 
+# True when a reply is a non-answer: "N/A", "no tengo información", "I can't
+# browse the web"… With /web on and the router having said DIRECT, that means
+# the model did not know after all, and the turn is retried WITH a search.
+# Only short replies count: a long answer that mentions a gap is still an answer.
+web_answer_is_unknown() {
+    local a; a=$(printf '%s' "$1" | tr '\n' ' ' | sed -E 's/^[[:space:]*_`"]+//; s/[[:space:]*_`".]+$//')
+    [[ -z "$a" ]] && return 0
+    printf '%s' "$a" | grep -qiE '^(n/?a|not available|no disponible|data not available|unknown|desconocido)$' && return 0
+    (( ${#a} > 1200 )) && return 1
+    printf '%s' "$a" | grep -qiE \
+        '(no tengo (informaci|datos|acceso|la capacidad)|no (lo )?s(e|é)([^[:alnum:]]|$)|no conozco|no estoy segur|no puedo (navegar|buscar|acceder)|no encuentro informaci|i (do not|don.t|cannot|can.t) (have|know|browse|access|search)|i.m not (sure|familiar|aware)|i am not (sure|familiar|aware)|no information (about|on)|not familiar with|ich wei(ß|ss) (es )?nicht|keine information|kenne ich nicht|je ne sais pas)'
+}
+
+# True when the message only demands the web and names nothing to look up:
+# "SI OCUPAS WEB!", "búscalo en internet", "use the web", "look it up". The
+# thing to search is then the question before it (see web_search_subject).
+web_query_is_bare_web_demand() {
+    local q; q=$(printf '%s' "$1" | tr '[:upper:]' '[:lower:]' | sed -E 's/[[:punct:]¡¿]+/ /g')
+    printf ' %s ' "$q" | grep -qE ' (web|internet|búscalo|buscalo|busca|buscar|búscala|search|google|googlea|look) ' || return 1
+    local rest; rest=$(printf ' %s ' "$q" | sed -E 's/ / _ /g; s/ (web|internet|búscalo|buscalo|búscala|busca|buscar|search|google|googlea|look|it|up|sí|si|yes|no|pues|ocupas|ocupa|usa|use|usar|utiliza|necesitas|need|you|the|la|el|en|lo|que|te|dije|ya|por|favor|please|on|in|for|that|eso|then|entonces|online|ahora|now|do|just|solo|im|suche|such|das|es|ja|doch|mal) / /g; s/ (web|internet|busca|buscar|search|it|up|sí|si|la|el|en|lo|que|te|the|on|in|por|favor|ya|eso|use|usa|you|need|ocupas|pues|then|yes|no|do|just|now) / /g; s/_//g; s/[[:space:]]+//g')
+    [[ -z "$rest" ]]
+}
+
+# What to search for this message. A bare demand ("SI OCUPAS WEB!") carries no
+# subject, so the search goes to the most recent user question that was a
+# lookup; failing that, to the last user message. $_RECENT_TURNS holds lines
+# "user: …" / "assistant: …". Anything else is returned unchanged.
+web_search_subject() {
+    local m="$1"
+    web_query_is_bare_web_demand "$m" || { printf '%s' "$m"; return 0; }
+    local line last="" pick=""
+    while IFS= read -r line; do
+        [[ "$line" == "user: "* ]] || continue
+        line="${line#user: }"
+        web_query_is_bare_web_demand "$line" && continue
+        last="$line"
+        if web_query_is_lookup "$line" || web_query_asks_for_web "$line"; then pick="$line"; fi
+    done <<< "${_RECENT_TURNS:-}"
+    [[ -z "$pick" ]] && pick="$last"
+    printf '%s' "${pick:-$m}"
+}
+
+# True when the message is a plain lookup question: "qué es un calupoh", "who
+# is X", "where is Y", or a bare follow-up to the previous turn ("Y calupet?").
+# The small router model answered DIRECT to exactly these, and the answer model
+# then guessed or said "N/A". With /web on, a who/what/where/when/which question
+# is looked up; "how"/"why" explanations and questions addressed to the
+# assistant itself ("qué opinas", "who are you") are left to the model.
+web_query_is_lookup() {
+    local q; q=$(printf '%s' "$1" | sed -E 's/^[[:space:]]*(¿)?[[:space:]]*//')
+    printf '%s' "$q" | grep -qiE \
+        '^(qu(e|é)|qui(e|é)n(es)?|what|who) (opinas|piensas|crees|eres|puedes|sabes|haces|me |te |do you|can you|are you|would you|should)' && return 1
+    printf '%s' "$q" | grep -qiE \
+        '^(qu(e|é)|qui(e|é)n(es)?|cu(a|á)l(es)?|d(o|ó)nde|cu(a|á)ndo|what|who|whom|which|where|when|wer|was|wo|wann|welche[rsn]?)[[:space:]]' && return 0
+    # "Y calupet?" / "and the other one?": only as a follow-up to something.
+    [[ -n "${_RECENT_TURNS:-}" ]] && printf '%s' "$q" | grep -qiE '^(y|and|und|et)[[:space:]]+[^?]{1,60}\?[[:space:]]*$' && return 0
+    return 1
+}
+
 web_query_needs_search() {
     local query="$1" agent_on="${2:-}"
     if web_query_asks_for_web "$query"; then
         echo "SEARCH"; return 0
+    fi
+    if web_query_is_bare_web_demand "$query"; then
+        echo "SEARCH"; return 0
+    fi
+    if web_query_is_lookup "$query"; then
+        # In Agent mode "what is in my Downloads folder" is a local question.
+        if [[ "$agent_on" != "ON" && "$agent_on" != "1" ]] || ! printf '%s' "$query" | grep -qiE \
+            '(^|[^[:alnum:]])(mi|mis|my|carpetas?|folders?|archivos?|files?|directorios?|director(y|ies)|disco|disk|sistema|system|procesos?|process(es)?|puertos?|ports?|instalad[oa]s?|installed|ordner|dateien?|rechner|computadora|computer|mac|laptop|terminal|repo|branch|commit)([^[:alnum:]]|$)|[~/]|\.[a-z]{2,4}([^[:alnum:]]|$)'; then
+            echo "SEARCH"; return 0
+        fi
     fi
     # Not in Agent mode: there "today's downloads" is usually a local action,
     # and the model below gets the agent note to decide.
@@ -517,11 +586,22 @@ web_query_needs_search() {
 The user is in AGENT mode: they can run commands on their own computer (organize/move/read files, run tools). Treat a request to DO something on the machine or its files as a LOCAL ACTION → DIRECT, unless it must fetch something from the internet."
     fi
 
+    # The last turns, so a bare follow-up ("Y calupet?") is read in context.
+    local recent_note=""
+    if [[ -n "${_RECENT_TURNS:-}" ]]; then
+        recent_note="
+Recent conversation, for context only (oldest first):
+$(printf '%s\n' "$_RECENT_TURNS" | tail -n 4)
+"
+    fi
+
     local prompt="You are a router that decides whether a user message needs a LIVE WEB SEARCH to be answered well.
 
 Answer SEARCH if answering needs fresh, real-time, or external facts: current events, news, weather, prices, stock/financial figures, sports scores, release dates, live status, or anything tied to 'today'/'now'/'latest'/'current', or specific recent data a language model likely does not know. ALSO answer SEARCH if fulfilling the request first requires DISCOVERING or researching WHAT to fetch (e.g. 'download some cat pictures' — you have to find images first).
 
-Answer DIRECT if a language model can answer from its own knowledge (jokes, creative writing, code, explanations, definitions, math, translation, rewriting or summarizing text the user gave, opinions, general or historical knowledge), OR if the request is an ACTION on the user's OWN computer or files that needs no research: organizing a folder, moving/renaming/reading local files, running a local command, inspecting the system. Downloading a SPECIFIC named resource from a URL you can construct without searching (a known release or ISO, or an explicit link the user gave) is such an action — the agent just fetches it with curl — so that is DIRECT, NOT search. Search is for finding facts or discovering which thing to fetch, never for running a download whose URL is already known.
+ALSO answer SEARCH when the message asks about a specific NAME or TERM (a person, product, company, place, breed, brand, word) that is not common textbook knowledge, or that you do not recognize for certain: the user turned web search on, so look it up rather than guess. A short follow-up such as \"and X?\" continues the previous question: if that one was about looking something up, so is this one.
+
+Answer DIRECT if a language model can answer from its own knowledge (jokes, creative writing, code, explanations of well-known concepts, math, translation, rewriting or summarizing text the user gave, opinions, small talk, textbook general or historical knowledge), OR if the request is an ACTION on the user's OWN computer or files that needs no research: organizing a folder, moving/renaming/reading local files, running a local command, inspecting the system. Downloading a SPECIFIC named resource from a URL you can construct without searching (a known release or ISO, or an explicit link the user gave) is such an action — the agent just fetches it with curl — so that is DIRECT, NOT search. Search is for finding facts or discovering which thing to fetch, never for running a download whose URL is already known.
 $agent_note
 Examples:
 - \"organize my Downloads into folders by type\" -> DIRECT (local action)
@@ -531,8 +611,11 @@ Examples:
 - \"download https://example.com/file.zip to ~/Downloads\" -> DIRECT (explicit URL)
 - \"download cat images into ~/Downloads\" -> SEARCH (must first find WHICH images)
 - \"latest USD/EUR exchange rate\" -> SEARCH (fresh data)
+- \"what is a calupoh\" -> SEARCH (a name you may not know)
+- \"and the xoloitzcuintle?\" -> SEARCH (follow-up about another name)
+- \"explain how recursion works\" -> DIRECT (textbook concept)
 - \"write a haiku about the sea\" -> DIRECT
-
+$recent_note
 Reply with ONLY one word: SEARCH or DIRECT.
 
 User message: $query"
@@ -586,8 +669,123 @@ decompose_model() {
     active_model
 }
 
+# Strip the chat wrapper from a request so what is left is what to search:
+# "puedes buscar eso de Calupoh en la web?" -> "Calupoh". The original message
+# is always searched as a safety net (#29), and searching the wrapper too
+# ("puedes buscar … en la web") only pulls in pages about searching the web.
+# Anything that is not such a request comes back untouched.
+strip_search_request() {
+    local q="$1" orig="$1" re hit=0
+    local restore; restore=$(shopt -p nocasematch)
+    shopt -s nocasematch
+    q="${q#¿}"
+    local place='((en|por) (la |el )?(web|internet)|en línea|en linea|online|on the (web|internet)|im (web|internet|netz))'
+    # "can you search …" / "búscame …": a polite lead plus a search verb, or a
+    # Spanish imperative. A bare English "search"/"find" is too often a noun.
+    re='^[[:space:]]*((por favor|please|oye|hey)[,[:space:]]+)?(me )?(puedes|podrias|podrías|can you|could you|kannst du|könntest du)[[:space:]]+(buscarme|buscarlo|buscar|investigar|search for|search|look up|find|google|googlear)[[:space:]]+(.*)$'
+    if [[ "$q" =~ $re ]]; then q="${BASH_REMATCH[${#BASH_REMATCH[@]}-1]}"; hit=1
+    else
+        re='^[[:space:]]*((por favor|please|oye|hey)[,[:space:]]+)?(búscame|búscalo|buscame|buscalo|busca|investiga|googlea|look up|search for)[[:space:]]+(.*)$'
+        if [[ "$q" =~ $re ]]; then q="${BASH_REMATCH[${#BASH_REMATCH[@]}-1]}"; hit=1; fi
+    fi
+    re='^(y|and|und|et)[[:space:]]+([^?]{1,60})[?][[:space:]]*$'   # follow-up: "Y calupet?"
+    if (( ! hit )) && [[ "$q" =~ $re ]]; then q="${BASH_REMATCH[2]}"; hit=1; fi
+    # "qué es un calupoh" / "what is a quokka": the question words find pages
+    # about "qué" and "what"; the name alone finds the thing.
+    re='^(qué|que|quién|quien|what|who|was|wer)[[:space:]]+(es|son|is|are|ist|sind)[[:space:]]+((un|una|el|la|los|las|a|an|the|ein|eine|der|die|das)[[:space:]]+)?([^[:space:]?]+)[[:space:]?]*$'
+    if (( ! hit )) && [[ "$q" =~ $re ]]; then q="${BASH_REMATCH[${#BASH_REMATCH[@]}-1]}"; hit=1; fi
+    re="^${place}[[:space:]]+(.*)\$"                          # "… buscar en internet quién ganó"
+    if (( hit )) && [[ "$q" =~ $re ]]; then q="${BASH_REMATCH[${#BASH_REMATCH[@]}-1]}"; fi
+    re="^(.*[^[:space:]])[[:space:]]+${place}[[:space:]]*(por favor|please)?[[:space:]?.!]*\$"
+    if [[ "$q" =~ $re ]]; then q="${BASH_REMATCH[1]}"; hit=1; fi
+    if (( hit )); then
+        re='^(eso|esto|lo|aquello|that|this|the thing)[[:space:]]+(de|del|sobre|about|of)[[:space:]]+(.*)$'
+        [[ "$q" =~ $re ]] && q="${BASH_REMATCH[3]}"
+        re='^(.*[^[:space:]?.!])[[:space:]?.!]*$'
+        [[ "$q" =~ $re ]] && q="${BASH_REMATCH[1]}"
+        re='^(eso|esto|lo|it|this|that|das|es)$'
+        [[ "$q" =~ $re ]] && hit=0                            # nothing left to search
+    fi
+    $restore
+    if (( hit )) && (( ${#q} >= 2 )); then printf '%s' "$q"; else printf '%s' "$orig"; fi
+}
+
+# Drop the decomposer's padding. A small model asked for "up to 8 queries" tends
+# to deliver 8: "Calupoh web search", "Calupoh website", "buscador Calupoh",
+# "calupoh lyrics"… Each one is a wasted search and noise in the notes. Kept:
+#   - queries built only from words of the request (or of the context, when
+#     that is allowed) that are a real split: "apple stock price" and
+#     "microsoft stock price", one per country, one per framework data point;
+#   - failing such a split, at most $3 rewrites that add new words, and only
+#     for a request long enough to be worth rewriting (3+ content words).
+# Dropped: a query with no word of the request in it, a restatement of the
+# request, a query contained in another one, and everything past the cap.
+# $1 request · $2 context words allowed ("" = none) · $3 max rewrites. stdin → stdout.
+prune_subqueries() {
+    # Request and context go in through the environment: awk -v would choke on
+    # their newlines and interpret their backslashes.
+    PRUNE_QUERY="$1" PRUNE_CTX="$2" awk -v maxx="${3:-1}" '
+    function toks(str, set,    n, i, w, parts, c) {
+        for (w in set) delete set[w]
+        str = tolower(str)
+        # Fold accents: the model writes "accion" where the request says "acción".
+        gsub(/á|Á|ä|Ä/, "a", str); gsub(/é|É/, "e", str); gsub(/í|Í/, "i", str)
+        gsub(/ó|Ó|ö|Ö/, "o", str); gsub(/ú|Ú|ü|Ü/, "u", str); gsub(/ñ|Ñ/, "n", str)
+        gsub(/[[:space:][:punct:]]+/, " ", str)
+        n = split(str, parts, " "); c = 0
+        for (i = 1; i <= n; i++) {
+            w = parts[i]
+            if (length(w) < 2 || w ~ /^[0-9]+$/ || (w in stop)) continue
+            if (length(w) > 3) sub(/s$/, "", w)
+            if (!(w in set)) { set[w] = 1; c++ }
+        }
+        return c
+    }
+    BEGIN {
+        n = split("de la el los las un una unos unas en del al por para con sin que es son y o u a lo su sus the of to in on at for and or is are an as by with what who how was were el und der die das den dem ein eine von zu im ist mit wie was wer web search website online internet buscador buscar busqueda google sitio info informacion information", sw, " ")
+        for (i = 1; i <= n; i++) stop[sw[i]] = 1
+        nq = toks(ENVIRON["PRUNE_QUERY"], VQ); toks(ENVIRON["PRUNE_CTX"], VC)
+    }
+    {
+        line[NR] = $0
+        if (nq == 0) { keep[NR] = 1; next }
+        nw[NR] = toks($0, W)
+        inq = 0; known = 1; anchor = 0
+        for (w in W) {
+            words[NR] = words[NR] " " w
+            if (w in VQ) { inq++; anchor = 1 }
+            else if (w in VC) anchor = 1
+            else known = 0
+        }
+        if (nw[NR] == 0 || !anchor) next
+        if (known) { isknown[NR] = 1; if (inq == nw[NR] && inq == nq) dup[NR] = 1 }
+        else if (nq >= 3) isextra[NR] = 1
+    }
+    function subset(i, j,    k, n, p, have) {      # words of i all in j?
+        n = split(words[j], p, " "); for (k = 1; k <= n; k++) have[p[k]] = 1
+        n = split(words[i], p, " "); for (k = 1; k <= n; k++) if (!(p[k] in have)) return 0
+        return 1
+    }
+    END {
+        for (i = 1; i <= NR; i++) {
+            if (!isknown[i] || dup[i]) continue
+            drop = 0
+            for (j = 1; j <= NR; j++) {
+                if (j == i || !isknown[j]) continue
+                if (subset(i, j) && (nw[i] < nw[j] || j < i)) { drop = 1; break }
+            }
+            if (!drop) { keep[i] = 1; nkept++ }
+        }
+        # A rewrite only when the model produced no real split to search.
+        if (!nkept) for (i = 1; i <= NR && extras < maxx; i++) if (isextra[i]) { keep[i] = 1; extras++ }
+        for (i = 1; i <= NR; i++) if (keep[i]) print line[i]
+    }'
+}
+
 decompose_query() {
     local query="$1" context_file="${2:-}"
+    # What to search, without the "can you look up … on the web" around it.
+    query=$(strip_search_request "$query")
     local max_subs="${DECOMPOSE_MAX_SUBS:-8}"
     # A single call, but with a big model it can take 30-120s — use the
     # long streaming timeout, not the meta one.
@@ -658,14 +856,26 @@ Question: $query"
         lines="$content"
     fi
     local subs
-    subs=$(printf '%s\n' "$lines" | clean_subqueries "$max_subs")
+    # The context's words may appear in a query only when the request leans on
+    # it: an analysis framework, or a reference back to the conversation.
+    local ctx_words=""
+    if [[ "$context" == *"ANALYSIS FRAMEWORK"* ]] || printf '%s' "$query" | grep -qiE \
+        '(^|[^[:alnum:]])(those|them|these|they|it|its|that|this|same|esos|esas|ellos|ellas|eso|esto|ese|esa|aquel|aquella|mismo|misma|diese[rnms]?|davon|dessen|deren)([^[:alnum:]]|$)'; then
+        ctx_words="$context"
+    fi
+    subs=$(printf '%s\n' "$lines" | clean_subqueries "$max_subs" \
+        | prune_subqueries "$query" "$ctx_words" "${DECOMPOSE_MAX_REWRITES:-1}")
     # Always search the user's ORIGINAL query verbatim too, as a safety net: the
     # decomposer (a small model) sometimes mangles a proper noun / brand / domain
     # — e.g. \"claude.ai\" → \"claudia ai\" (#29). Prepend the original and dedup
     # (case-insensitively) so the real terms are searched even if a subquery
     # drifted. Capped to \$max_subs.
+    # A lone name goes out in quotes: unquoted, the engines "correct" a rare
+    # word to a common one (calupet -> Calumet) and never find the real thing.
+    local first="$query"
+    [[ "$query" =~ ^[^[:space:]\"]{4,}$ ]] && first="\"$query\""
     {
-        printf '%s\n' "$query"
+        printf '%s\n' "$first"
         [[ -n "$subs" ]] && printf '%s\n' "$subs"
     } | awk '{ key=tolower($0); sub(/^[ \t]+/,"",key); sub(/[ \t]+$/,"",key) } NF && !seen[key]++' \
       | head -n "$max_subs"

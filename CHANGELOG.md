@@ -7,6 +7,29 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 The version here tracks the **project/repo** as a whole. The `chati` CLI also
 carries its own internal version (shown by `chati --version`).
 
+## [1.42.19] - 2026-12-18
+
+### Fixed
+- **`/web` no longer pads a question into 8 searches.** Asked for "up to 8
+  queries", the decomposer model delivered 8: "Calupoh web search", "Calupoh
+  website", "buscador Calupoh", "Calupoh online"… `prune_subqueries` now drops a
+  query with no word of the request in it, a restatement of the request, a
+  query contained in another one, and the wrapper's own words (web, search,
+  online, buscador). Real splits stay: one query per named thing, per item a
+  reference points at, per data point of an analysis framework.
+- **The chat wrapper is not searched.** "puedes buscar eso de Calupoh en la
+  web?" searches `"Calupoh"`; "Y calupet?" searches `"calupet"`; "qué es un
+  calupoh" searches `"calupoh"`. A lone name goes out in quotes, because
+  unquoted the engines "correct" a rare word to a common one (calupet →
+  Calumet) and never find the real thing.
+- **With `/web` on, not knowing means searching.** A who/what/where/when
+  question, a follow-up ("Y calupet?") and a bare "use the web" ("SI OCUPAS
+  WEB!", which now searches the question it is about) decide SEARCH without
+  asking the small router model, in Agent mode too unless the question is about
+  the local machine. And when the router did say "no search needed" but the
+  reply is a non-answer ("N/A", "no tengo información", "I can't browse"), the
+  turn is answered again with a search.
+
 ## [1.42.18] - 2026-12-18
 
 ### Fixed
