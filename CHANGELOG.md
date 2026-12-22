@@ -7,6 +7,18 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 The version here tracks the **project/repo** as a whole. The `chati` CLI also
 carries its own internal version (shown by `chati --version`).
 
+## [1.42.20] - 2026-12-22
+
+### Fixed
+- **A command with huge output no longer crashes chati.** In Shell mode the
+  output of an `[EXEC:]` command was captured whole into a shell variable, and
+  bash dies with "Segmentation fault" once a captured string passes 2 GB:
+  `grep -ri X .` over a large home directory killed the whole session.
+  `agent_run_capped` now sends the output to a file through a byte limit
+  (`CHATI_AGENT_OUTPUT_MAX`, default 1 MiB). At the limit the command is
+  stopped, the user sees a warning, and the model is told the output is
+  incomplete and to run something narrower.
+
 ## [1.42.19] - 2026-12-18
 
 ### Fixed
