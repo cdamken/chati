@@ -30,7 +30,7 @@ if [[ -n "$_subpath" ]]; then
 fi
 unset _subpath
 
-CHATI_VERSION="1.42.19"
+CHATI_VERSION="1.42.20"
 
 show_version() { echo "chati $CHATI_VERSION"; }
 
@@ -636,9 +636,34 @@ cap_model_output() {
     if (( len <= max )); then printf '%s' "$text"; return 0; fi
     local keep=$(( max / 2 ))
     printf '%s\n\n[... chati truncated %d of %d characters here to protect the model context; the full output was shown to the user ...]\n\n%s' \
-        "$(printf '%s' "$text" | head -c "$keep")" \
+        "$(printf '%s' "$text" 2>/dev/null | head -c "$keep")" \
         "$(( len - max ))" "$len" \
         "$(printf '%s' "$text" | tail -c "$keep")"
+}
+
+# Run an agent command with its output bounded. $1 command · $2 file that
+# receives stdout+stderr. Returns the command's exit status and sets
+# AGENT_OUTPUT_TRUNCATED=1 when the output passed the limit.
+#
+# The output used to be captured whole into a shell variable. `grep -ri X .`
+# over a 28 GB home emits gigabytes, and bash dies with "Segmentation fault"
+# once a captured string passes 2 GB, taking the whole chat session with it.
+# Now it goes to a file through `head -c`: at the limit head exits, the command
+# gets SIGPIPE on its next write and stops, and nothing large ever sits in
+# memory. CHATI_AGENT_OUTPUT_MAX is that limit in bytes (default 1 MiB, far
+# more than anybody reads on screen and 40x what the model is sent).
+agent_run_capped() {
+    local cmd="$1" out="$2" max="${CHATI_AGENT_OUTPUT_MAX:-1048576}" rc size
+    AGENT_OUTPUT_TRUNCATED=0
+    bash -c "$cmd" </dev/null 2>&1 | head -c "$(( max + 1 ))" > "$out"
+    rc=${PIPESTATUS[0]}
+    size=$(wc -c < "$out" 2>/dev/null | tr -d ' ')
+    if (( ${size:-0} > max )); then
+        AGENT_OUTPUT_TRUNCATED=1
+        # Drop the one byte over the limit; keep whole lines where possible.
+        head -c "$max" "$out" > "$out.cut" && mv -f "$out.cut" "$out"
+    fi
+    return "$rc"
 }
 
 # Stop the autonomous [EXEC:] loop before it runs away. Two independent limits,
@@ -2343,8 +2368,12 @@ while true; do
                 # </dev/null: don't let the command read the REPL's stdin
                 # (an interactive tool in $agent_cmd would otherwise eat
                 # the user's next prompt / hang the loop).
-                agent_output=$(bash -c "$agent_cmd" </dev/null 2>&1)
+                # Bounded: an unbounded capture crashed bash (see agent_run_capped).
+                agent_out_file=$(mktemp "${TMPDIR:-/tmp}/chati_exec.XXXXXX")
+                agent_run_capped "$agent_cmd" "$agent_out_file"
                 agent_exit=$?
+                agent_output=$(cat "$agent_out_file" 2>/dev/null)
+                rm -f "$agent_out_file"
                 if (( _chati_interrupted )); then echo; echo "🛑 Stopped."; break; fi
                 if [[ -z "$agent_output" ]]; then
                     if (( agent_exit == 0 )); then
@@ -2357,6 +2386,12 @@ while true; do
                     echo "$agent_output"
                     echo "(exit=$agent_exit)"
                 fi
+                agent_trunc_note=""
+                if [[ "${AGENT_OUTPUT_TRUNCATED:-0}" == 1 ]]; then
+                    echo "⚠️  Output passed ${CHATI_AGENT_OUTPUT_MAX:-1048576} bytes: cut there and the command was stopped. Narrow it (a folder, grep -l, | head)."
+                    agent_trunc_note="
+[OUTPUT TRUNCATED]: the command produced more than ${CHATI_AGENT_OUTPUT_MAX:-1048576} bytes and was STOPPED before finishing; the exit code reflects that stop, not a real failure. Do not treat the output as complete. Run a narrower command instead (a specific folder, grep -l or -c, --include, | head)."
+                fi
                 # Cap what goes back to the MODEL (not what the user saw above): a
                 # command like `cat biglog` or `find /` can emit megabytes, which
                 # would blow the model's context and cost and bury the signal (M6).
@@ -2366,7 +2401,7 @@ while true; do
 [EXIT]: $agent_exit
 [OUTPUT]:
 ${agent_output_model:-(no output)}
-
+$agent_trunc_note
 Interpret the exit code: 0 means the command succeeded; non-zero means it failed and OUTPUT (if any) is the error message. Do NOT claim success when exit is non-zero."
             else
                 echo "🚫 Cancelled (not executed)."

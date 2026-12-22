@@ -469,6 +469,27 @@ test_ola_preload_has_connect_timeout() {
 run_test "ola model preload bounds the TCP connect (M6)" test_ola_preload_has_connect_timeout
 
 # M6: a huge [EXEC:] output must be capped before it is fed back to the model.
+# --- agent_run_capped: a command's output is bounded, never held whole ---
+eval "$(awk '/^agent_run_capped\(\) \{/,/^}$/' "$PROJECT_DIR/chati")"
+test_agent_run_capped() {
+    local f rc; f=$(mktemp)
+    # Small output: untouched, real exit code, stderr included.
+    agent_run_capped 'echo hola; echo err >&2; exit 3' "$f"; rc=$?
+    assert_eq "$rc" "3" "exit code of the command" || { rm -f "$f"; return 1; }
+    assert_eq "$(cat "$f")" $'hola\nerr' "stdout and stderr captured" || { rm -f "$f"; return 1; }
+    assert_eq "$AGENT_OUTPUT_TRUNCATED" "0" "not truncated" || { rm -f "$f"; return 1; }
+    # An endless producer: cut at the limit and STOPPED (this would otherwise
+    # never return, and captured whole it crashed bash past 2 GB).
+    CHATI_AGENT_OUTPUT_MAX=5000 agent_run_capped 'yes aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa' "$f"
+    assert_eq "$(wc -c < "$f" | tr -d ' ')" "5000" "output cut at the limit" || { rm -f "$f"; return 1; }
+    assert_eq "$AGENT_OUTPUT_TRUNCATED" "1" "flagged as truncated" || { rm -f "$f"; return 1; }
+    # Exactly at the limit is not truncation.
+    CHATI_AGENT_OUTPUT_MAX=5 agent_run_capped 'printf 12345' "$f"
+    assert_eq "$AGENT_OUTPUT_TRUNCATED" "0" "exactly the limit is complete"; rc=$?
+    rm -f "$f"; return $rc
+}
+run_test "agent_run_capped bounds a command's output and stops a runaway" test_agent_run_capped
+
 eval "$(awk '/^cap_model_output\(\) \{/,/^}$/' "$PROJECT_DIR/chati")"
 test_cap_model_output() {
     # Small output passes through untouched.
