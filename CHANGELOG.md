@@ -7,6 +7,16 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 The version here tracks the **project/repo** as a whole. The `chati` CLI also
 carries its own internal version (shown by `chati --version`).
 
+## [1.42.21] - 2026-12-23
+
+### Fixed
+- **The input line no longer wraps early and overwrites itself after the window
+  is resized.** chati runs as a bash script, where `checkwinsize` is off, so a
+  terminal RESIZED after chati started left readline (`read -e`) wrapping at the
+  old, narrower width: typing past that old edge cut the line and redrew over the
+  same row. The prompt now refreshes `COLUMNS`/`LINES` from the live tty
+  (`stty size`) before each `read -e`, so readline wraps at the real width.
+
 ## [1.42.20] - 2026-12-22
 
 ### Fixed

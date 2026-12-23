@@ -2844,6 +2844,21 @@ CMDS
 }
 run_test "prettify never rewrites the [EXEC:] command line (#110)" test_prettify_leaves_exec_line_alone
 
+# A window resized AFTER chati started left readline (read -e) wrapping at the old
+# width, so the input line wrapped early and overwrote itself. The prompt now
+# refreshes COLUMNS/LINES from the live tty before each read -e.
+test_prompt_syncs_winsize() {
+    local fn before
+    fn=$(awk '/^_chati_sync_winsize\(\) \{/,/^}$/' "$PROJECT_DIR/chati")
+    assert_match "$fn" 'stty size' "winsize sync reads the live tty size" || return 1
+    assert_match "$fn" 'COLUMNS=' "winsize sync sets COLUMNS" || return 1
+    assert_match "$fn" 'LINES=' "winsize sync sets LINES" || return 1
+    # The main prompt calls it right before the read -e.
+    before=$(grep -B3 'read -e -rp "> "' "$PROJECT_DIR/chati")
+    assert_match "$before" '_chati_sync_winsize' "main prompt refreshes terminal width before read -e"
+}
+run_test "prompt refreshes terminal width before read -e (resize fix)" test_prompt_syncs_winsize
+
 test_prettify_protects_code_fence() {
     local out; out=$(printf '```\n2^32 and \\alpha\n```\nthen \\alpha\n' | prettify_stream)
     # Inside the fence stays raw; the line after it converts.
