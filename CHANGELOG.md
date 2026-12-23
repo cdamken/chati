@@ -7,6 +7,23 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 The version here tracks the **project/repo** as a whole. The `chati` CLI also
 carries its own internal version (shown by `chati --version`).
 
+## [1.43.0] - 2026-12-23
+
+### Added
+- **OpenWebUI update awareness (#139).** `chati --upgrade` still deliberately
+  leaves the OpenWebUI stack alone (a code update must never trigger an OpenWebUI
+  DB migration the user never asked for), but it no longer leaves you guessing:
+  after a successful upgrade, and once a day at startup, chati prints a one-line
+  hint when the installed OpenWebUI is behind the latest PyPI release
+  (`🆕 OpenWebUI X is available … Update: chati --upgrade-webui`). The check is a
+  pure notice: short timeout, never blocks, and stays silent when there is no
+  local OpenWebUI or PyPI is unreachable. Suppressed by `CHATI_NO_UPDATE_CHECK`.
+- **`chati --upgrade-webui`.** Explicit, opt-in command to upgrade OpenWebUI in
+  place to the latest PyPI release. Delegates to the same installer
+  `setup.sh --services` uses, which snapshots the data/DB before touching
+  anything (restore with `installer/install_webui.sh restore`). When OpenWebUI is
+  running, it says to restart it, since the old version keeps answering until then.
+
 ## [1.42.21] - 2026-12-23
 
 ### Fixed

@@ -30,7 +30,7 @@ if [[ -n "$_subpath" ]]; then
 fi
 unset _subpath
 
-CHATI_VERSION="1.42.21"
+CHATI_VERSION="1.43.0"
 
 show_version() { echo "chati $CHATI_VERSION"; }
 
@@ -165,6 +165,74 @@ check_for_update_quiet() {
     local latest; latest=$(chati_latest_version) || return 0
     version_gt "$CHATI_VERSION" "$latest" \
         && echo "🆕 chati v$latest is available (you have $CHATI_VERSION). Update:  chati --upgrade"
+    # Same courtesy for the OpenWebUI stack: it ships on its own PyPI cadence and
+    # `chati --upgrade` deliberately leaves it untouched (no surprise DB
+    # migration), so it can silently drift behind and nag only in its own web UI.
+    # Surface it here too, throttled by the same daily gate above. No-op when no
+    # local OpenWebUI is installed, or when PyPI can't be reached. (#139)
+    webui_update_hint
+    return 0
+}
+
+# --- OpenWebUI version awareness (#139) --------------------------------------
+# `chati --upgrade` applies new chati code but, by design, never advances the
+# third-party stack (see setup.sh: a code update must not trigger an OpenWebUI DB
+# migration the user never asked for). That leaves OpenWebUI to drift behind. The
+# helpers below make the drift visible and give an explicit, opt-in way to bump
+# it: a one-line hint plus `chati --upgrade-webui`.
+
+# The open-webui version installed in the local venv, empty if none.
+webui_installed_version() {
+    local py="$CHATI_WEBUI_VENV/bin/python3"
+    [[ -x "$py" ]] || py="$CHATI_WEBUI_VENV/bin/python"
+    [[ -x "$py" ]] || return 1
+    "$py" -c 'import importlib.metadata as m; print(m.version("open-webui"))' 2>/dev/null
+}
+
+# The latest open-webui release on PyPI. Short timeout; never blocks startup.
+webui_latest_version() {
+    command -v curl >/dev/null 2>&1 || return 1
+    command -v jq   >/dev/null 2>&1 || return 1
+    local j
+    j=$(curl -fsS --max-time "${CHATI_WEBUI_PYPI_TIMEOUT:-4}" \
+        https://pypi.org/pypi/open-webui/json 2>/dev/null) || return 1
+    printf '%s' "$j" | jq -r '.info.version // empty' 2>/dev/null
+}
+
+# Print a one-line hint if the installed OpenWebUI is behind PyPI. Pure notice:
+# it never changes anything, and stays silent when there is no local OpenWebUI,
+# when the tools are missing, or when PyPI is unreachable.
+webui_update_hint() {
+    [[ -n "${CHATI_NO_UPDATE_CHECK:-}" ]] && return 0
+    [[ -x "$CHATI_WEBUI_VENV/bin/open-webui" ]] || return 0
+    local have latest
+    have=$(webui_installed_version)   || return 0
+    [[ -n "$have" ]]                  || return 0
+    latest=$(webui_latest_version)    || return 0
+    [[ -n "$latest" ]]               || return 0
+    version_gt "$have" "$latest" \
+        && echo "🆕 OpenWebUI $latest is available (you have $have). Update:  chati --upgrade-webui"
+    return 0
+}
+
+# Upgrade OpenWebUI in place to the latest PyPI release. Delegates to the same
+# installer `setup.sh --services` uses, which snapshots the data/DB before it
+# touches anything (restore with `installer/install_webui.sh restore`).
+chati_upgrade_webui() {
+    local script="$CHATI_DIR/installer/install_webui.sh"
+    [[ -x "$script" ]] || { echo "chati: $script not found or not executable." >&2; return 1; }
+    if [[ ! -x "$CHATI_WEBUI_VENV/bin/open-webui" ]]; then
+        echo "chati: OpenWebUI is not installed here ($CHATI_WEBUI_VENV)." >&2
+        echo "   Install the stack first:  chati --install" >&2
+        return 1
+    fi
+    echo "⬆️  Upgrading OpenWebUI to the latest release on PyPI (a backup is taken first)…"
+    "$script" --update || return $?
+    # The installer replaces the files but leaves a running server alone, so
+    # the old version keeps answering until it is restarted.
+    if chati_svc_running "$CHATI_WEBUI_PROC"; then
+        echo "ℹ️  OpenWebUI is still running the old version. Restart it:  chati --stop && chati --webui"
+    fi
     return 0
 }
 
@@ -178,6 +246,7 @@ case "${1:-}" in
         echo "Commands (dashed, so a bare word stays free for a parameter):"
         echo "  --install [flags]    Install chati and its services (flags pass to the installer)."
         echo "  --upgrade            Update this checkout to the latest release (git pull + re-apply)."
+        echo "  --upgrade-webui      Upgrade OpenWebUI to the latest PyPI release (backs up first)."
         echo "  --webui              Start the OpenWebUI stack (Ollama + OpenWebUI)."
         echo "  --stop               Stop the local services (OpenWebUI, SearXNG, Ollama)."
         echo "  --status             Show which local services are running."
@@ -191,7 +260,16 @@ case "${1:-}" in
     --upgrade)
         # "upgrade" is reserved so the dispatcher never routes --upgrade to a
         # libexec script; it is handled inline (it needs chati's sourced helpers).
-        chati_self_update; exit $? ;;
+        # After a successful code upgrade, surface (but never apply) a pending
+        # OpenWebUI release so the drift is visible right where the user looks
+        # for updates. No-op on client installs / when no local OpenWebUI. (#139)
+        chati_self_update; _rc=$?
+        [[ "$_rc" -eq 0 ]] && webui_update_hint
+        exit "$_rc" ;;
+    --upgrade-webui)
+        # Opt-in OpenWebUI bump, kept separate from --upgrade so a routine code
+        # update never triggers an OpenWebUI DB migration on its own. (#139)
+        chati_upgrade_webui; exit $? ;;
     --check-update)
         _lv=$(chati_latest_version) || { echo "chati: couldn't reach GitHub to check." >&2; exit 1; }
         if version_gt "$CHATI_VERSION" "$_lv"; then
