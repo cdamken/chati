@@ -9,20 +9,21 @@ carries its own internal version (shown by `chati --version`).
 
 ## [1.43.0] - 2026-12-23
 
-### Added
-- **OpenWebUI update awareness (#139).** `chati --upgrade` still deliberately
-  leaves the OpenWebUI stack alone (a code update must never trigger an OpenWebUI
-  DB migration the user never asked for), but it no longer leaves you guessing:
-  after a successful upgrade, and once a day at startup, chati prints a one-line
-  hint when the installed OpenWebUI is behind the latest PyPI release
-  (`🆕 OpenWebUI X is available … Update: chati --upgrade-webui`). The check is a
-  pure notice: short timeout, never blocks, and stays silent when there is no
-  local OpenWebUI or PyPI is unreachable. Suppressed by `CHATI_NO_UPDATE_CHECK`.
-- **`chati --upgrade-webui`.** Explicit, opt-in command to upgrade OpenWebUI in
-  place to the latest PyPI release. Delegates to the same installer
-  `setup.sh --services` uses, which snapshots the data/DB before touching
-  anything (restore with `installer/install_webui.sh restore`). When OpenWebUI is
-  running, it says to restart it, since the old version keeps answering until then.
+### Changed
+- **`chati --upgrade` now updates OpenWebUI too, in the same command (#139).**
+  One command keeps both current: it applies the chati code update and then, only
+  when the installed OpenWebUI is actually behind the latest PyPI release, bumps
+  it in place. The OpenWebUI step is safe by construction: the installer snapshots
+  the data/DB before touching anything (roll back with
+  `installer/install_webui.sh restore`), a failed bump never fails the code
+  update, and it skips cleanly on client installs or when no local OpenWebUI is
+  present. An upgrade with nothing new does no work and takes no backup. (This
+  replaces the earlier plan of a separate `chati --upgrade-webui` command — one
+  `--upgrade` does everything.)
+- Once a day at startup chati also prints a one-line hint when a newer OpenWebUI
+  release exists, pointing at `chati --upgrade`. Pure notice: short timeout,
+  never blocks, silent with no local OpenWebUI or when PyPI is unreachable.
+  Suppressed by `CHATI_NO_UPDATE_CHECK`.
 
 ## [1.42.21] - 2026-12-23
 
