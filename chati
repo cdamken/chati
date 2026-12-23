@@ -227,7 +227,13 @@ chati_upgrade_webui() {
         return 1
     fi
     echo "⬆️  Upgrading OpenWebUI to the latest release on PyPI (a backup is taken first)…"
-    "$script" --update
+    "$script" --update || return $?
+    # The installer replaces the files but leaves a running server alone, so
+    # the old version keeps answering until it is restarted.
+    if chati_svc_running "$CHATI_WEBUI_PROC"; then
+        echo "ℹ️  OpenWebUI is still running the old version. Restart it:  chati --stop && chati --webui"
+    fi
+    return 0
 }
 
 # Parse CLI flags up-front so `chati --help`, `chati --version` and the

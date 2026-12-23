@@ -307,6 +307,9 @@ test_webui_update_notice_and_command() {
     # the same installer that snapshots before upgrading.
     grep -q 'webui_update_hint' "$f" || { echo "no webui_update_hint call" >&2; return 1; }
     grep -q 'install_webui.sh' "$f"  || { echo "--upgrade-webui must delegate to install_webui.sh" >&2; return 1; }
+    # A server left running keeps serving the old version: the command says so.
+    awk '/^chati_upgrade_webui\(\) \{/,/^}$/' "$f" | grep -q 'chati_svc_running "\$CHATI_WEBUI_PROC"' \
+        || { echo "--upgrade-webui must tell the user to restart a running OpenWebUI" >&2; return 1; }
     # The hint is a pure, safe no-op when there is no local OpenWebUI.
     eval "$(awk '/^version_gt\(\) /' "$f")"
     eval "$(awk '/^webui_installed_version\(\) \{/,/^}$/' "$f")"

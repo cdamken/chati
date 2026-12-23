@@ -21,7 +21,8 @@ carries its own internal version (shown by `chati --version`).
 - **`chati --upgrade-webui`.** Explicit, opt-in command to upgrade OpenWebUI in
   place to the latest PyPI release. Delegates to the same installer
   `setup.sh --services` uses, which snapshots the data/DB before touching
-  anything (restore with `installer/install_webui.sh restore`).
+  anything (restore with `installer/install_webui.sh restore`). When OpenWebUI is
+  running, it says to restart it, since the old version keeps answering until then.
 
 ## [1.42.21] - 2026-12-23
 
