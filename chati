@@ -30,7 +30,7 @@ if [[ -n "$_subpath" ]]; then
 fi
 unset _subpath
 
-CHATI_VERSION="1.42.20"
+CHATI_VERSION="1.42.21"
 
 show_version() { echo "chati $CHATI_VERSION"; }
 
@@ -1756,6 +1756,26 @@ load_user_settings
 show_settings
 echo "Type /h for help | /bye to exit."
 
+# readline (used by `read -e`) reads the terminal width once, the first time it
+# runs, and afterwards only follows a resize through SIGWINCH while a `read -e`
+# is waiting. A window RESIZED in between (while the model was answering) left
+# it wrapping at the old width: the input line wrapped early and overwrote
+# itself on the same row. Assigning COLUMNS/LINES does not reach readline on the
+# bash 3.2 that macOS ships, so when the size changed since the last prompt we
+# send ourselves the SIGWINCH readline missed, just after the `read -e` starts.
+# With no change nothing is sent. bash ignores SIGWINCH outside `read -e`.
+_CHATI_LAST_WINSIZE=""
+_chati_sync_winsize() {
+    [[ -t 0 ]] || return 0
+    local _sz; _sz=$(stty size 2>/dev/null) || return 0
+    [[ "$_sz" =~ ^[0-9]+\ [0-9]+$ ]] || return 0
+    if [[ -n "$_CHATI_LAST_WINSIZE" && "$_sz" != "$_CHATI_LAST_WINSIZE" ]]; then
+        ( sleep 0.1; kill -WINCH $$ ) >/dev/null 2>&1 &
+        disown 2>/dev/null || true
+    fi
+    _CHATI_LAST_WINSIZE=$_sz
+}
+
 # Ctrl-C interrupts the current turn (stops the AI, cancels an agent step)
 # and returns to the prompt — it must NOT quit chati. Without a main-shell
 # INT trap, SIGINT killing the foreground `ola` propagates and terminates
@@ -1780,6 +1800,7 @@ while true; do
     # Colour what the user types (helps find your own lines in a long
     # transcript). Emitted around read, not inside the prompt string, so
     # readline's width math for "> " stays correct.
+    _chati_sync_winsize
     [[ -n "$USER_COLOR" ]] && printf '%s' "$USER_COLOR"
     read -e -rp "> " msg; _read_rc=$?
     [[ -n "$USER_COLOR" ]] && printf '%s' "$RESET_COLOR"
@@ -2053,6 +2074,7 @@ while true; do
                     # typing a bare "1" on the next line, which the REPL then
                     # sent as a chat message to the (maybe-missing) default
                     # model. Prompt for the choice right here instead.
+                    _chati_sync_winsize
                     read -e -rp "Select a model number or name (Enter to cancel): " model_sel
                     [[ -n "$model_sel" ]] && "$OLA_MODEL_CMD" set "$model_sel"
                 fi ;;

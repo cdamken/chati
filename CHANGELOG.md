@@ -7,6 +7,18 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 The version here tracks the **project/repo** as a whole. The `chati` CLI also
 carries its own internal version (shown by `chati --version`).
 
+## [1.42.21] - 2026-12-23
+
+### Fixed
+- **The input line no longer wraps early and overwrites itself after the window
+  is resized.** readline (`read -e`) reads the terminal width once and then only
+  follows a resize while a prompt is waiting, so a terminal RESIZED while the
+  model was answering left the next prompt wrapping at the old width: typing
+  past that old edge cut the line and redrew over the same row. Before each
+  prompt chati now compares the live size (`stty size`) with the last one and,
+  when it changed, sends itself the `SIGWINCH` readline missed. Setting
+  `COLUMNS`/`LINES` is not enough on the bash 3.2 that macOS ships.
+
 ## [1.42.20] - 2026-12-22
 
 ### Fixed
