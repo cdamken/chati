@@ -2844,18 +2844,45 @@ CMDS
 }
 run_test "prettify never rewrites the [EXEC:] command line (#110)" test_prettify_leaves_exec_line_alone
 
-# A window resized AFTER chati started left readline (read -e) wrapping at the old
-# width, so the input line wrapped early and overwrote itself. The prompt now
-# refreshes COLUMNS/LINES from the live tty before each read -e.
+# A window resized while the model answered left readline (read -e) wrapping at
+# the old width, so the input line wrapped early and overwrote itself. Runs the
+# real function in a pseudo-terminal: prompt at 40 columns, resize to 120, type
+# 100 characters at the next prompt and look for a wrap in the echo.
 test_prompt_syncs_winsize() {
-    local fn before
-    fn=$(awk '/^_chati_sync_winsize\(\) \{/,/^}$/' "$PROJECT_DIR/chati")
-    assert_match "$fn" 'stty size' "winsize sync reads the live tty size" || return 1
-    assert_match "$fn" 'COLUMNS=' "winsize sync sets COLUMNS" || return 1
-    assert_match "$fn" 'LINES=' "winsize sync sets LINES" || return 1
-    # The main prompt calls it right before the read -e.
+    local before fn script out
     before=$(grep -B3 'read -e -rp "> "' "$PROJECT_DIR/chati")
-    assert_match "$before" '_chati_sync_winsize' "main prompt refreshes terminal width before read -e"
+    assert_match "$before" '_chati_sync_winsize' "main prompt refreshes terminal width before read -e" || return 1
+    command -v python3 >/dev/null 2>&1 || { echo "  (python3 not found: pty check skipped)"; return 0; }
+    fn=$(awk '/^_CHATI_LAST_WINSIZE=/,/^}$/' "$PROJECT_DIR/chati")
+    script="$SANDBOX/winsize_prompt.sh"
+    { echo '#!/bin/bash'; echo "$fn"
+      echo '_chati_sync_winsize; read -e -rp "> " a'
+      echo 'sleep 1'
+      echo '_chati_sync_winsize; read -e -rp "> " b'
+      echo 'echo "LEN=${#b}"'; } > "$script"
+    out=$(python3 - "$script" <<'PY'
+import os, pty, sys, time, fcntl, termios, struct, select, re
+pid, fd = pty.fork()
+if pid == 0:
+    os.environ["TERM"] = "xterm"
+    os.environ.pop("COLUMNS", None); os.environ.pop("LINES", None)
+    os.execv("/bin/bash", ["bash", sys.argv[1]])
+def size(cols): fcntl.ioctl(fd, termios.TIOCSWINSZ, struct.pack("HHHH", 24, cols, 0, 0))
+def rd(t):
+    out = b""; end = time.time() + t
+    while time.time() < end:
+        r, _, _ = select.select([fd], [], [], 0.1)
+        if r:
+            try: out += os.read(fd, 4096)
+            except OSError: break
+    return out
+size(40); rd(0.5); os.write(fd, b"hi\n"); rd(0.4)
+size(120); rd(1.6)
+os.write(fd, b"x" * 100); echo = rd(1.0); os.write(fd, b"\n"); tail = rd(0.5)
+print("wraps=%d %s" % (len(re.findall(rb"\r|\n", echo)), "LEN=100" if b"LEN=100" in tail else "LEN=?"))
+PY
+)
+    assert_eq "$out" "wraps=0 LEN=100" "echo of 100 characters after the resize"
 }
 run_test "prompt refreshes terminal width before read -e (resize fix)" test_prompt_syncs_winsize
 
