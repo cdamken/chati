@@ -293,6 +293,35 @@ test_update_leaves_services_alone() {
 }
 run_test "chati --upgrade is a code update: it leaves the third-party stack alone" test_update_leaves_services_alone
 
+# #139: OpenWebUI drifts because --upgrade (rightly) never bumps it. chati must
+# make that drift visible (a hint) and offer an explicit, opt-in bump, without
+# the notice ever changing anything or blocking when there is no local webui.
+test_webui_update_notice_and_command() {
+    local f="$PROJECT_DIR/chati"
+    # The explicit opt-in command exists and is listed in help.
+    local out; out=$(./chati --help 2>&1) || return 1
+    assert_match "$out" "--upgrade-webui" "--upgrade-webui in help" || return 1
+    grep -q '^[[:space:]]*--upgrade-webui)' "$f" \
+        || { echo "no --upgrade-webui dispatcher case" >&2; return 1; }
+    # A successful --upgrade surfaces the hint; the opt-in command delegates to
+    # the same installer that snapshots before upgrading.
+    grep -q 'webui_update_hint' "$f" || { echo "no webui_update_hint call" >&2; return 1; }
+    grep -q 'install_webui.sh' "$f"  || { echo "--upgrade-webui must delegate to install_webui.sh" >&2; return 1; }
+    # The hint is a pure, safe no-op when there is no local OpenWebUI.
+    eval "$(awk '/^version_gt\(\) /' "$f")"
+    eval "$(awk '/^webui_installed_version\(\) \{/,/^}$/' "$f")"
+    eval "$(awk '/^webui_latest_version\(\) \{/,/^}$/' "$f")"
+    eval "$(awk '/^webui_update_hint\(\) \{/,/^}$/' "$f")"
+    local hint rc
+    hint=$(CHATI_WEBUI_VENV=/nonexistent/venv webui_update_hint); rc=$?
+    assert_eq "$rc" "0" "webui_update_hint exits 0 with no local webui" || return 1
+    assert_eq "$hint" "" "webui_update_hint stays silent with no local webui" || return 1
+    # And it honors the suppression switch.
+    hint=$(CHATI_NO_UPDATE_CHECK=1 webui_update_hint)
+    assert_eq "$hint" "" "CHATI_NO_UPDATE_CHECK suppresses the webui hint"
+}
+run_test "OpenWebUI update: visible drift + opt-in --upgrade-webui, safe no-op (#139)" test_webui_update_notice_and_command
+
 test_no_retired_ailocal_hints() {
     cd "$PROJECT_DIR" || return 1
     # 'ailocal' is the pre-1.36 name and is gone. It may only appear in setup.sh's
