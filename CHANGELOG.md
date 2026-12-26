@@ -7,6 +7,14 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 The version here tracks the **project/repo** as a whole. The `chati` CLI also
 carries its own internal version (shown by `chati --version`).
 
+## [1.43.1] - 2026-12-26
+
+### Changed
+- **`/m` opens the editor after 2 seconds instead of 5.** The pause that keeps
+  the "Compose your message" banner readable was longer than it needed to be.
+  Enter still opens the editor at once, and `CHATI_MULTI_DELAY` still tunes or
+  disables it (whole seconds; `0` = no wait).
+
 ## [1.43.0] - 2026-12-23
 
 ### Added

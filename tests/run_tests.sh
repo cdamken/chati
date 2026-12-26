@@ -618,6 +618,7 @@ test_multi_pauses_before_editor() {
     arm=$(sed -n '/\/m|\/multi)/,/;;/p' "$PROJECT_DIR/chati")
     assert_match "$arm" 'CHATI_MULTI_DELAY' "the pause is configurable via CHATI_MULTI_DELAY" \
         && assert_match "$arm" 'read -t "\$_md"' "it waits with a timeout the user can skip with Enter" || return 1
+    assert_match "$arm" 'CHATI_MULTI_DELAY:-2}' "the default pause is 2 seconds" || return 1
     # The read must appear before the "$editor" "$_multi" launch line.
     local pause_ln editor_ln
     pause_ln=$(printf '%s\n' "$arm" | grep -n 'read -t "\$_md"' | head -1 | cut -d: -f1)
