@@ -7,6 +7,26 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 The version here tracks the **project/repo** as a whole. The `chati` CLI also
 carries its own internal version (shown by `chati --version`).
 
+## [1.43.2] - 2026-12-28
+
+### Fixed
+- **Shell mode: the model reads the files instead of explaining why it has not.**
+  With `/sY` on, a question like "did you review the files?" got a long excuse:
+  the model said it had only seen the file list, described the `[EXEC:]` tool
+  instead of using it, told the user to press `y` at a prompt that never appears
+  under `/sY`, and even sent them to a new session. Three changes:
+  - The instructions now match the real state. Under `/sY` the model is told
+    that commands run at once and nobody is asked; before, it was always told
+    that every command is confirmed.
+  - A new rule: a file listing is not the files. Asked whether it read them, the
+    model says "not yet" in one line and reads them in the same reply. It may not
+    explain the tool, ask which file to start with, or hand the job to someone
+    else.
+  - A safety net in the loop: when a reply talks about `[EXEC:]` or claims it has
+    no access, chati tells the model once to act and lets it try again. The usual
+    gate (`Execute?` or `/sY`) still applies. Turn it off with
+    `CHATI_AGENT_NUDGE=0`.
+
 ## [1.43.1] - 2026-12-26
 
 ### Changed
