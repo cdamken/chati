@@ -30,7 +30,7 @@ if [[ -n "$_subpath" ]]; then
 fi
 unset _subpath
 
-CHATI_VERSION="1.43.2"
+CHATI_VERSION="1.43.3"
 
 show_version() { echo "chati $CHATI_VERSION"; }
 
@@ -701,19 +701,6 @@ extract_exec_cmd() {
     local _printable="${cmd//$'\t'/ }"
     [[ "$_printable" == *[[:cntrl:]]* ]] && return 1
     printf '%s' "$cmd"
-}
-
-# Shell mode is on and the reply carries no runnable [EXEC:]. Does it TALK about
-# running commands instead of running one? Return 0 for the two shapes seen in
-# the wild: the reply describes the mechanism ("[EXEC:" or the "Execute? (y/N)"
-# prompt appear in prose), or it says it cannot reach the machine. Deliberately
-# narrow: a plain chat answer or a clarifying question must NOT match, or every
-# conversation in Shell mode would be pushed into running something.
-agent_reply_stalls() {
-    local r="$1"
-    [[ "$r" == *"[EXEC:"* || "$r" == *"Execute? (y/N)"* ]] && return 0
-    grep -qiE "(no (puedo|tengo)( el)? (acce(so|der)|leer|ver|abrir)|i (cannot|can't|can not|do not have|don't have) (access|read|open|see)|ich (kann|habe) (nicht|keinen) (auf|zugriff)).{0,60}(archiv|file|fichero|disk|disco|sistema|system|comput|mac|datei|carpeta|folder)" <<< "$r" && return 0
-    return 1
 }
 
 # The agent-mode execution gate, deny-by-default. Returns 0 ONLY for an
@@ -2446,7 +2433,6 @@ while true; do
     _ft_logged=0
     _agent_steps=0        # commands worked this user message (runaway guard)
     _agent_denials=0      # CONSECUTIVE denials (resets when a command runs)
-    _agent_nudged=0       # one "use the tool, don't describe it" nudge per user message
     while true; do
         send_and_capture "$msg"; _send_rc=$?
 
@@ -2552,15 +2538,6 @@ Interpret the exit code: 0 means the command succeeded; non-zero means it failed
                 fi
                 break
             fi
-            echo "--- (Autonomous Turn) ---"
-        elif [[ "$AGENT_MODE" == "ON" && "$_agent_nudged" == 0 && "${CHATI_AGENT_NUDGE:-1}" != 0 ]] \
-             && agent_reply_stalls "$LAST_RESPONSE"; then
-            # The model described the tool, or claimed it has no access, instead
-            # of using it. Say so ONCE per user message and let it try again; the
-            # usual gate (Execute? or /sY) still applies to whatever it proposes.
-            _agent_nudged=1
-            echo "↻ The model talked about running a command instead of running one — asking it to act."
-            msg="[HARNESS]: Your last reply explained the [EXEC: ...] tool or said you lack access, instead of using it. That was wrong: you have access in THIS session, right now, and nobody else is going to read the files for you. Do not apologise and do not explain. If the user's request needs the machine, reply with ONE line: [EXEC: <command>]. If it truly needs nothing from the machine, answer it in one short line."
             echo "--- (Autonomous Turn) ---"
         else
             break
