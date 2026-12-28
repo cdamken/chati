@@ -7,6 +7,17 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 The version here tracks the **project/repo** as a whole. The `chati` CLI also
 carries its own internal version (shown by `chati --version`).
 
+## [1.43.3] - 2026-12-28
+
+### Removed
+- **The automatic "act" nudge added in 1.43.2 is gone, and so is
+  `CHATI_AGENT_NUDGE`.** It re-prompted the model on its own when a reply talked
+  about `[EXEC:]` instead of using it. Under `/sY` that could end in a command
+  nobody asked for, and it added an environment variable for something `/s` and
+  `/sY` already govern. The two instruction fixes from 1.43.2 stay: the model is
+  told the truth about `/sY`, and a file listing does not count as having read
+  the files.
+
 ## [1.43.2] - 2026-12-28
 
 ### Fixed

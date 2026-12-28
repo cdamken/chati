@@ -1919,7 +1919,6 @@ eval "$(awk '/^normalize_for_decomp\(\) \{/,/^}$/' "$PROJECT_DIR/chati")"
 eval "$(awk '/^extract_subject\(\) \{/,/^}$/' "$PROJECT_DIR/chati")"
 eval "$(awk '/^agent_capability_prompt\(\) \{/,/^}$/' "$PROJECT_DIR/chati")"
 eval "$(awk '/^extract_exec_cmd\(\) \{/,/^}$/' "$PROJECT_DIR/chati")"
-eval "$(awk '/^agent_reply_stalls\(\) \{/,/^}$/' "$PROJECT_DIR/chati")"
 eval "$(awk '/^agent_confirmed\(\) \{/,/^}$/' "$PROJECT_DIR/chati")"
 eval "$(awk '/^agent_cmd_is_safe\(\) \{/,/^}$/' "$PROJECT_DIR/chati")"
 eval "$(awk '/^macro_fola\(\) \{/,/^}$/' "$PROJECT_DIR/chati")"
@@ -2185,36 +2184,6 @@ test_agent_prompt_reads_instead_of_explaining() {
         && assert_match "$r" "did you actually read those files\\?" "worked example present"
 }
 run_test "Shell prompt: read the files, do not explain the tool" test_agent_prompt_reads_instead_of_explaining
-
-test_agent_reply_stalls() {
-    # Real replies that left the user without help (model with Shell mode on).
-    agent_reply_stalls "La nueva Claude SÍ podrá leer porque tiene acceso a la terminal mediante el comando \`[EXEC:]\`." \
-        || { echo "explaining [EXEC:] in prose must count as a stall" >&2; return 1; }
-    agent_reply_stalls "Tú verás una ventana que pregunta **\"Execute? (y/N)\"** y tienes que presionar y." \
-        || { echo "describing the Execute? prompt must count as a stall" >&2; return 1; }
-    agent_reply_stalls "Lo siento, no puedo acceder a tus archivos desde aquí." \
-        || { echo "a Spanish no-access claim must count as a stall" >&2; return 1; }
-    agent_reply_stalls "I cannot access your filesystem." \
-        || { echo "an English no-access claim must count as a stall" >&2; return 1; }
-    # Ordinary chat must not be pushed into running something.
-    ! agent_reply_stalls "¡Hola! ¿En qué te ayudo?" \
-        || { echo "a greeting is not a stall" >&2; return 1; }
-    ! agent_reply_stalls "¿Cuál carpeta quieres que revise, Documentos o Descargas?" \
-        || { echo "a clarifying question is not a stall" >&2; return 1; }
-    ! agent_reply_stalls "No puedo recomendarte una acción, no soy asesor financiero." \
-        || { echo "an unrelated 'no puedo' is not a stall" >&2; return 1; }
-}
-run_test "agent_reply_stalls spots talk about commands, not chat" test_agent_reply_stalls
-
-test_agent_loop_nudges_once() {
-    local loop; loop=$(awk '/_agent_nudged=0/,/^    done$/' "$PROJECT_DIR/chati")
-    assert_match "$loop" '"\$_agent_nudged" == 0' "only when not nudged yet" \
-        && assert_match "$loop" 'agent_reply_stalls "\$LAST_RESPONSE"' "uses the detector" \
-        && assert_match "$loop" '_agent_nudged=1' "marks the nudge as used" \
-        && assert_match "$loop" 'CHATI_AGENT_NUDGE:-1' "can be turned off" \
-        && assert_match "$loop" '\[HARNESS\]: Your last reply explained' "sends the harness note"
-}
-run_test "Shell loop nudges a stalling model once per message" test_agent_loop_nudges_once
 
 # --- #17: agent prompt is synced in send_and_capture, not just the main loop ---
 # ola injects OLA_EXTRA_SYSTEM as a role:system message; it must reflect /a for
